@@ -26,6 +26,7 @@
 - [波形の入力と音の選び方](https://suzukidaishi.github.io/sequencer/#input)
 - [タイミング、確率、リズムの入れ子](https://suzukidaishi.github.io/sequencer/#sequences)
 - [トラック別の BPM・拍子・拍の分割を比較する](https://suzukidaishi.github.io/sequencer/#track-tempo)
+- [範囲を選んで細かく刻み、元の譜面と聴き比べる](https://suzukidaishi.github.io/sequencer/#subdivide-range)
 - [トラックとシーケンスでループを組む](https://suzukidaishi.github.io/sequencer/#track-loops)
 - [フェード、速度、ピッチ、BPM の変更](https://suzukidaishi.github.io/sequencer/#automation)
 - [Tone を包んで加工する](https://suzukidaishi.github.io/sequencer/#wrap)
@@ -52,10 +53,11 @@ python3 verification/verify.py
 [発音と譜面の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs) は `api_contract.rs` を、[音声処理の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs) は [チャンネル配置の教材](./layout.rs) と HTML に埋め込んだ Rust を使います。通常の教材をコンパイルする際には Kani は不要です。
 
 - 時刻補正は `u64` の元時刻と `i64` の補正量を記号変数にし、`i128` で書いた仕様と照合します。繰り返しや先読みの境界も型の上限まで含みます。
+- 範囲の細分は 1 マス 6,000 フレーム、区間幅と分割数がそれぞれ 1〜16 の場合に、両端、単調性、半フレーム以内の丸め誤差を検証します。元の 16 マスに 1 区間を設定した後の 2 区間目の可否も確認します。譜面の展開と再生の組み合わせは実行テストで照合します。
 - 余韻は、重ねた音ごとの終端の適用、再生長・フェード長、4 曲線の両端と範囲外のゲインを検証します。曲線内部の減衰は試聴用コードと WAV の実行テストで照合します。
 - 配置ごとの要素数は 6・7・8・12・24 本で計算し、オーバーフローも検証します。並べ替えは 5.1 の対応表を固定した 2 フレーム、独立した LFE の対応付けは 2 本のうち 1 本を LFE1 に固定した場合が対象です。
 - 予約の安定整列は 2 音、チャンネル変換の書き込みは 2 フレームに限定しています。実行可能な例の各検証関数に前提があり、任意長の演奏全体や公開 API 案は保証範囲に含みません。
-- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 28 件の成功と 16 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
+- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 30 件の成功と 18 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
 
 ## 教材とブラウザの動作確認
 
@@ -147,6 +149,24 @@ let pcm = song.render_bars(4)?;
 4/4 拍子で曲の 4 小節は 8 秒。キックが 4 小節進む間にハイハットは 3 小節進む。曲の BPM を変えてもハイハットは 90 BPM を保つ。テンポの指定行を省くと、ハイハットは 3 分割のまま曲の BPM に追従する。
 
 エンジンが各トラックの拍位置を共通の出力フレームに換算する。拍指定のオートメーションは対象トラックのテンポに従い、秒指定や波形の再生速度は変えない。書き出し範囲は曲の小節で決め、各ステムを同じ長さで取り出す。
+
+## 選んだ区間だけ分割を変える
+
+[試聴と連動するコード例](https://suzukidaishi.github.io/sequencer/#subdivide-range)では、`4..8` 全体を 8 等分する。最後の 1 マスだけに三連符を足す場合も、元の位置で指定できる。[発音ログの教材](./api_contract.rs)で実行できる例。
+
+```rust
+let kit = Kit::new([('D', Sample("hat"))])?;
+let base = kit.pattern("D . D . D . D . D . D . D . D .")?;
+let edited = base
+    .subdivide_range(4..8, kit.pattern("D D D D D D D D")?)?
+    .subdivide_range(15..16, kit.pattern("D . ~D")?)?;
+let (kit, rhythm) = kit.prepare(edited.repeat(2)?, ms(125))?;
+let hits = trace(kit, rhythm, 192_000, 128, 0, |_| 0)?;
+```
+
+元のマスにあった音は指定した子の譜面で置き換える。空白を含む区間にも音を置ける。子の休符は時間だけ進め、`Cut` と `Fade` は各子マスの終端を使う。幅を丸めて足さず、区間先頭から各境界を丸める。上の例で最後の三連符は 90,000、92,000（休符）、94,000（逆再生）フレーム。2 周目は 96,000 から始まる。
+
+範囲の指定はループの設定より前に済ませる。隣接は許可し、重複、空、範囲外を拒否する。折り返す場合は展開したマスを幅ごとたどる。ライブラリでは拍位置で分割してトラックの時計を通し、教材では固定のフレーム数で確認する。`Tone` と `Sequence` に必須メソッドは追加しない。
 
 ## トラックとシーケンスでループを組む
 
@@ -292,7 +312,7 @@ assert_eq!(lr.len(), 96_000 * 2);
 | 段階 | 作るもの | 完了の目安 |
 | --- | --- | --- |
 | [01](https://suzukidaishi.github.io/sequencer/#stage-1) | PCM と固定グリッド | 文字列と位置配列で 1 小節が一致する |
-| [02](https://suzukidaishi.github.io/sequencer/#stage-2) | Tone、Sequence、ループ | 合成や折り返しでも音ごとの向きと休符を保つ |
+| [02](https://suzukidaishi.github.io/sequencer/#stage-2) | Tone、Sequence、範囲の細分、ループ | 分割した区間の終端を保ち、折り返しでも各マスの幅・向き・休符を保つ |
 | [03](https://suzukidaishi.github.io/sequencer/#stage-3) | 時計、先読み、乱数 | テンポを変えても前倒しした音を二度鳴らさない |
 | [04](https://suzukidaishi.github.io/sequencer/#stage-4) | 一括・連続出力 | モノラル・ステレオで分割位置に依存せず出力できる |
 | [05](https://suzukidaishi.github.io/sequencer/#stage-5) | ステム、入力、サラウンド | 配置が異なっても同じフレーム数で一度だけ生成する |

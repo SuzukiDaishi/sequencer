@@ -253,6 +253,29 @@ pre.long{max-height:68vh}
   #speakerField.layered div{grid-template-columns:repeat(auto-fit,minmax(58px,1fr))}
   .probe button{min-width:0}
 }
+#splitFigure .row{margin:14px 0;align-items:end}
+#splitFigure label{display:grid;gap:4px;font-size:13px}
+#splitFigure select{padding:6px 10px}
+#splitFigure .fig{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+#splitFigure strong{color:var(--warm)}
+#splitFigure .split-lane{display:flex;position:relative;margin:4px 0 10px;overflow:hidden;border-radius:5px}
+.split-lane span{background:#edf1ee;height:34px;box-shadow:inset 1px 0 white;display:grid;place-items:center;font:12px var(--mono);color:#526461;min-width:0}
+.split-lane .on{background:var(--accent);color:white}
+.split-lane .selected{background:#fae6d6;color:#873815}
+.split-lane .selected.on{background:#b54c20;color:white}
+.split-lane.playing:after{content:"";position:absolute;inset:0 auto 0 var(--cursor);width:2px;background:var(--ink);box-shadow:0 0 0 1px white}
+#splitEdit{margin:6px 0 12px;display:grid;gap:5px;grid-template-columns:repeat(var(--columns),1fr)}
+#splitEdit button{padding:8px 0;font:600 14px/1.6 var(--mono);background:#fae6d6;color:#873815;border:0}
+#splitEdit button[aria-pressed=true]{background:#b54c20;color:white}
+#splitFigure .row button:first-child{background:var(--accent);color:white}
+#splitFigure figcaption{border-top:1px solid var(--border);padding-top:12px}
+@media(max-width:670px){
+  #splitEdit{grid-template-columns:repeat(var(--compact),1fr)}
+  #splitFigure .row{gap:6px}
+  #splitFigure .row button{font-size:13px;padding:8px 5px}
+  #splitFigure .fig{letter-spacing:0;gap:4px}
+  #splitResult{font-size:14px;text-wrap:balance}
+}
 #loopFigure .row{margin:14px 0 20px;align-items:end}
 #loopFigure label{display:grid;gap:4px;font-size:13px}
 #loopFigure select{padding:6px 10px}
@@ -416,6 +439,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#core" class="sub"><span>→</span>コアと拡張の境界</a>
   <a href="#mix" class="sub"><span>→</span>音量とステム</a>
   <a href="#tones" class="sub"><span>→</span>音とタイミング</a>
+  <a href="#subdivide-range" class="sub"><span>→</span>一部だけ細かく刻む</a>
   <a href="#track-loops" class="sub"><span>→</span>2 段階のループ</a>
   <a href="#automation" class="sub"><span>→</span>オートメーション</a>
   <a href="#traits" class="sub"><span>→</span>加工とクロージャ</a>
@@ -1268,7 +1292,8 @@ let pcm = song.render_bars(4)?;</code></pre></div>
     <p class="note">一番長い線は小節頭、次に長い線は拍頭です。短い線は拍の中の分割で、色付きは発音、灰色は休符です。</p>
     <figcaption id="trackSummary" aria-live="polite"></figcaption>
   </figure>
-  <p>空白は読みやすくするための区切りです。1 小節の総ステップ数は空白を除いた文字数で決まります。4/4 で 1 拍を 3 分割するなら 12 マス、3/4 で同じ 3 分割なら 9 マスです。配列なら <code>Grid::at(12, [0, 3, 6, 9])?</code> で 12 マスの各拍頭だけに音を置けます。</p>
+  <p>空白は読みやすくするための区切りです。細分前の 1 小節のマス数は空白を除いた文字数で決まります。4/4 で 1 拍を 3 分割するなら 12 マス、3/4 で同じ 3 分割なら 9 マスです。配列なら <code>Grid::at(12, [0, 3, 6, 9])?</code> で 12 マスの各拍頭だけに音を置けます。</p>
+  <p>小節の途中だけ細かく刻む場合は、<a href="#subdivide-range">選択した範囲を別の譜面で分割</a>できます。前後の拍の長さは保たれます。</p>
   <div class="tbl"><table>
     <thead><tr><th>組み合わせ</th><th>時間の関係</th></tr></thead>
     <tbody>
@@ -1370,6 +1395,7 @@ assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre><
     <a href="#input">7.1　PCM と WAV の入力</a>
     <a href="#tones">7.2　発音ごとの音選び</a>
     <a href="#sequences">7.3　タイミングと入れ子</a>
+    <a href="#subdivide-range">範囲を選んで細かく刻む</a>
     <a href="#track-loops">トラックとシーケンスのループ</a>
     <a href="#track-tempo">トラック別の BPM と分割</a>
     <a href="#automation">7.4　音の変化と BPM</a>
@@ -1615,6 +1641,48 @@ let child = Grid::at(3, [0, 1, 2])?;
 song.track(hat, parent.subdivide(child)?)?;</code></pre></div>
   <p>子の 1 周を親の 1 ステップに収めます。120 BPM なら親の幅は 500 ms。子の発音は約 0、167、333 ms と 1,000、1,167、1,333 ms です。次に親が鳴るまでの空白は引き伸ばしません。ここでは親も子も長さの分かる Grid に限ります。ライブ入力は入れ子の対象外です。</p>
   <p>間隔を少しずつ縮めたいときは <code>Interval::ramp(ms(500), ms(100), beats(8))?</code> のような Sequence が候補です。変わるのはこのトラックの密度だけで、ほかのトラックの BPM は保たれます。</p>
+
+  <h4 id="subdivide-range">2 拍目だけ細かく刻む</h4>
+  <p>8 分音符で進むハイハットを、2 拍目だけ 32 分音符で連打します。16 マスの <code>4..8</code> は位置 4、5、6、7。<strong>この 4 マス全体に、子の譜面を 1 回だけ収めます。</strong> 120 BPM なら 500 ms を 8 等分して、62.5 ms 間隔で鳴ります。位置 8 の音は元どおり 1 秒後です。</p>
+  <div class="snippet"><div class="codehead"><span>Rust API 案 · 2 拍目を 8 等分</span><button data-copy="splitGridCode">コピー</button></div>
+<pre><code id="splitGridCode">let base = Grid::parse(16, "x.x. x.x. x.x. x.x.")?;
+let fill = Grid::parse(8, "xxxx xxxx")?;
+song.track(hat, base.subdivide_range(4..8, fill)?)?;</code></pre></div>
+
+  <figure class="sheet" id="splitFigure">
+    <div class="fig">HI-HAT &nbsp; / &nbsp; 120 BPM · 4/4 <span>1 小節 · 2 秒</span></div>
+    <div class="row">
+      <label>開始<select id="splitStart"></select></label>
+      <label>終了（含まず）<select id="splitEnd"></select></label>
+      <label>区間の分割数<select id="splitCount"></select></label>
+    </div>
+    <small>元の譜面 · 位置 0〜15</small>
+    <div class="split-lane" id="splitBefore" aria-hidden="true"></div>
+    <small>変更後 · <strong>オレンジが選択範囲</strong>、濃い色が発音</small>
+    <div class="split-lane" id="splitAfter" aria-hidden="true"></div>
+    <p id="splitResult" aria-live="polite"></p>
+    <small>選択範囲の中を編集 · 押すと発音と休符が切り替わります。</small>
+    <div id="splitEdit" role="group" aria-label="子の譜面"></div>
+    <div class="row noprint">
+      <button id="splitPlay">▶ 変更後</button>
+      <button id="originalPlay">▶ 元の譜面</button>
+      <button id="splitReset">初期値に戻す</button>
+    </div>
+    <div id="splitStatus" role="status"></div>
+    <figcaption>最後の 1 マスだけを三連符にするには、開始 15、終了 16、分割数 3 を選びます。分割数を変えると、子の譜面は全マス発音に戻ります。第 1 章の譜面と第 8 章の WAV 出力はそのままです。</figcaption>
+  </figure>
+  <div class="snippet"><div class="codehead"><span>Rust 教材 · 試聴と連動する発音ログ</span><button data-copy="splitCode">コピー</button></div>
+<pre><code id="splitCode"></code></pre></div>
+  <p>この例は <a href="./api_contract.rs" download="api_contract.rs">api_contract.rs</a> の <code>main</code> に入れて実行できます。<code>D</code> がハイハット、<code>.</code> が休符です。<code>ms(125)</code> は元の 1 マスの長さで、細分したマスの長さは教材が計算します。<a href="#contract-test">実行手順を見る</a>。</p>
+  <details>
+    <summary>複数の範囲、端数、休符、ループの扱い</summary>
+    <ul>
+      <li><strong>範囲。</strong> <code>subdivide(child)</code> は発音のある親マスごとに子を繰り返します。<code>subdivide_range(range, child)</code> は休符を含む範囲の元の音を子で置き換えます。子が全部休符でも時間は進みます。元の音を残すときは子にもその音を書きます。</li>
+      <li><strong>複数箇所。</strong> <code>base.subdivide_range(4..8, fill)?.subdivide_range(15..16, triplet)?</code> の 15 は元の位置です。隣接区間は指定でき、重複、空区間、範囲外、空の子はエラーです。教材では反復を付ける前に指定し、子には分割や反復を付けていない譜面を渡します。</li>
+      <li><strong>時計。</strong> 本体では親の開始から終端までを拍単位で等分し、各境界をトラックの時計でフレームに変換します。途中でテンポが変わっても後続の拍に揃います。固定テンポの教材では幅 F フレームを N 等分する境界を <code>開始 + round(i × F / N)</code> で求めます。24,000 フレームを 7 等分すると各幅は 3,428 か 3,429 です。教材は 1 フレーム未満の幅を拒否します。</li>
+      <li><strong>余韻と折り返し。</strong> <a href="#tail-rules">Cut と Fade</a> は各子マスの終端に合わせ、Natural はその先も鳴ります。先頭へ戻るループは元と同じ長さです。<a href="#loop-mode">折り返し</a>は展開後の各マスを幅ごとたどり、両端は 1 周に 1 回だけ通ります。端を細分すると折り返し周期は変わります。音ごとの逆再生は維持します。</li>
+    </ul>
+  </details>
 
   <h4 id="track-loops">シーケンスの一部とトラック全体を別々に繰り返す</h4>
   <p>ハイハットで、普段のリズム A を 2 回、変化を付けた B を 1 回鳴らします。この <strong>A → A → B</strong> をトラック全体で 2 周させると、ハイハットは 6 小節で終わります。キックはそのまま続けられます。</p>
@@ -2018,9 +2086,9 @@ song.track(sample.speed(EaseIn)?, "x... .... x... ....")?;</code></pre></div>
 rustc --edition=2021 --test api_contract.rs -o checks
 ./checks</code></pre></div>
   <p>教材の <code>kit.prepare(pattern.repeat(1)?, ms(500))?</code> は、実際に使う Kit と譜面の組み合わせを検査し、1 周分の発音規則を作ります。<code>repeat(2)?</code> で 2 周、<code>repeat</code> を外すと書き出す間は曲が続きます。2 周を最後まで記録するには <code>trace</code> の出力終端も 192,000 に変更します。本体の API 案では登録・準備時にこの検査を行います。</p>
-  <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて 3 音を重ねたときの <code>step_end</code>（元のマスの終端）と <a href="#tail-rules"><code>tail</code></a>（Fade・Natural・Cut）、<a href="#loop-mode">ループ方式の比較</a>が表示されます。最初の 8 マスは <code>Forward</code> が A B C D A B C D、<code>PingPong</code> が A B C D C B A B です。最後に<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
+  <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて 3 音を重ねたときの <code>step_end</code>（元のマスの終端）と <a href="#tail-rules"><code>tail</code></a>（Fade・Natural・Cut）、<a href="#loop-mode">ループ方式の比較</a>が表示されます。最初の 8 マスは <code>Forward</code> が A B C D A B C D、<code>PingPong</code> が A B C D C B A B です。続く <code>4..8</code> の行には、<a href="#subdivide-range">2 拍目を 8 等分した譜面</a>の発音位置をフレーム単位で表示します。最後に<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
   <p><code>trace</code> の最後の引数は、元の時刻を受け取り、移動量を符号付きフレーム数で返します。たとえば <code>trace(tone, rhythm, 6000, 128, 240, |_| -240)?</code> は一律 5 ms の前倒しです。曲頭の音は 0 に留まり、元の位置が 6,000 の音は 5,760 で出ます。書き出す範囲は補正後の時刻で判定します。<a href="#formal">先読みの形式検証</a>と<a href="#review">境界条件のレビュー</a>も参照してください。</p>
-  <p class="note">この教材は 48 kHz・整数ミリ秒・オフライン専用の小さな検証例です。拍の変換、実時間のキュー、実際の DSP、公開クレートは含みません。HTML 単体で読んでいる場合は <a href="https://github.com/SuzukiDaishi/sequencer/blob/main/docs/api_contract.rs">GitHub のソース</a>からも取得できます。音を出力する教材は<a href="#example">第 8 章</a>です。</p>
+  <p class="note">この教材は 48 kHz・フレーム単位・オフライン専用の小さな検証例です。拍の変換、実時間のキュー、実際の DSP、公開クレートは含みません。HTML 単体で読んでいる場合は <a href="https://github.com/SuzukiDaishi/sequencer/blob/main/docs/api_contract.rs">GitHub のソース</a>からも取得できます。音を出力する教材は<a href="#example">第 8 章</a>です。</p>
 
   <h3 id="runtime">7.6　アプリ側で再生し、イベントを受け取る</h3>
   <p>音声出力はホストアプリが所有します。デバイスのコールバックに出力先を渡す方法なら、画面の更新や外部関数の呼び出しを音声スレッドから切り離せます。</p>
@@ -2639,6 +2707,7 @@ mod tests {
     <thead><tr><th>検証対象</th><th>入力の範囲と保証する性質</th></tr></thead>
     <tbody>
       <tr><td>時計と先読み</td><td>時刻・幅は <code>u64</code>、移動量は <code>i64</code> の全域。正のブロックで出力が前進し、曲頭より前は 0 に揃い、終端ちょうどの音は除外されます。時刻とマスの番号については、初期状態で成り立つ <code>index ≤ next</code> が 1 マス進むごとに保たれることを検証します。</td></tr>
+      <tr><td><a href="#subdivide-range">範囲の細分</a></td><td>試聴の 1 マスは 6,000 フレーム。区間幅 1〜16 マス、分割数 1〜16 の全境界について、厳密な前進、両端の一致、半フレーム以内の誤差を検証します。16 マス中の任意の 1 区間を 3 等分した後、2 区間目の可否と挿入順も検証します。展開後の譜面と試聴の一致は実行テストで確認します。</td></tr>
       <tr><td>譜面と繰り返し</td><td>0〜3 バイトの全トークンの解釈、反復の積のオーバーフロー、マス番号の範囲を検証します。<a href="#named-steps">A → 逆B → 休 → D</a> は総数が <code>u64</code> に収まるすべての正の周回数と任意の位置で、休符と演奏終了を区別します。</td></tr>
       <tr><td>折り返し</td><td>周期のオーバーフローと 1 マスの例外を含め、表現できる全長について両端を 1 周に 1 回ずつ通り、隣のマスへ移ることを検証します。<code>A ~B .</code> を 2 段階で折り返す例では、休符・向き・有限反復の終端も検証します。</td></tr>
       <tr><td>発音と加工</td><td>休符は発音の加工や時刻補正を消費しません。2 枝のレイヤーでは片方のゲインと反転が他方に漏れません。2 音の予約では、すべての時刻と区間境界について同時刻の順序と取り出す個数を検証します。</td></tr>
@@ -2654,7 +2723,7 @@ mod tests {
 <pre><code id="verifyKani">cargo +stable install --locked --version '=0.69.0' kani-verifier
 cargo kani setup
 python3 verification/verify.py</code></pre></div>
-  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 16 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">配置・波形・WAV の 12 件</a>は <code>layout.rs</code> と、この HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 16 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
+  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 18 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">配置・波形・WAV の 12 件</a>は <code>layout.rs</code> と、この HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 18 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
   <p class="note">保証は各検証関数に書かれた前提と範囲に限られます。任意の長さの曲を通した <code>trace</code> 全体、任意のユーザー実装、ブラウザの再生、ファイル入出力、未実装の公開 API や DSP は含みません。既存の実行テストは、部品の接続や入出力を確かめるために残しています。</p>
   <h3>書き出した WAV 教材の動作確認</h3>
   <p>第 8 章のソースには四つのテストが含まれます。同じフォルダから実行してください。テスト時は WAV を書き込まないので、既存ファイルがある状態でも実行できます。</p>
@@ -2748,6 +2817,7 @@ python3 verification/verify.py</code></pre></div>
     <tbody id="checks-2">
       <tr><th scope="rowgroup" colspan="2">02　音と譜面<a href="#stage-2">実装計画 02 へ</a></th></tr>
       <tr><td>名前付きの譜面</td><td><code>A ~B . D</code> を 2 周し、B だけが毎回逆向きになること。B を休符に替えても D の位置は同じ。B を持たない Kit に渡すと最初の発音前に失敗する。</td></tr>
+      <tr><td>範囲の細分</td><td>120 BPM・4/4・48 kHz の 16 マスで <code>4..8</code> を 7 等分。子の幅は 3,428 または 3,429 フレームで合計 24,000。位置 8 は 48,000、次の小節は 96,000 のまま。隣接範囲、逆再生、全休符、折り返し、重複範囲の拒否も確認する。</td></tr>
       <tr><td>ループの入れ子</td><td>120 BPM・4/4・48 kHz で A、A、B を 2 周させ、288,000 フレームで 2 周目の A が 1 回だけ始まり、576,000 で 3 周目が始まらないこと。別トラックはそのまま続く。</td></tr>
       <tr><td>範囲と終了</td><td>16 分割の 4..8 を 4 回鳴らし、次の列が 1 小節後に始まること。余韻、休符だけの区間、無限反復の一括出力と、空区間のエラーも確認する。</td></tr>
       <tr><td>合成と休符</td><td><a href="#wrap">片方だけを反転してから全体を反転</a>すると、その枝だけ順再生になる。休符では <code>map_hits</code> と Tone は呼ばれず、<code>None</code> 以降は生成を止める。</td></tr>
@@ -3048,7 +3118,7 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     </li>
     <li id="stage-2">
       <h4>02　音とタイミングを独立に差し替える</h4>
-      <p><code>tone.rs</code> と <code>sequence.rs</code> にトレイトとクロージャの入口を置きます。Kit、重ね合わせ、ゲイン、速度、フェード、<a href="#tail-rules">Step 終端での停止と余韻</a>、波形の反転、拍・秒・休符を追加します。単音プレーヤーでも同じボイス処理を使います。<code>pattern.rs</code> は切り出し、連結、有限回・無限の周回を扱います。列の終端を判定できない生成器は、有限区間を記録してから反転します。</p>
+      <p><code>tone.rs</code> と <code>sequence.rs</code> にトレイトとクロージャの入口を置きます。Kit、重ね合わせ、ゲイン、速度、フェード、<a href="#tail-rules">Step 終端での停止と余韻</a>、波形の反転、拍・秒・休符を追加します。単音プレーヤーでも同じボイス処理を使います。<code>pattern.rs</code> は<a href="#subdivide-range">指定範囲の細分</a>、切り出し、連結、有限回・無限の周回を扱います。列の終端を判定できない生成器は、有限区間を記録してから反転します。</p>
       <p><strong>完了</strong>　<a href="#closures">クロージャだけで 3 回ごとにアクセント</a>を付けられます。<code>A ~B . D</code> の折り返しを 2 周すると、500 ms 刻みで 6 秒、8 発音。トラック側の反復を重ねても休符と波形の向きが保たれます。<a href="#checks-2">判定項目 02</a></p>
     </li>
     <li id="stage-3">
@@ -3439,6 +3509,112 @@ $("cueFlip").onclick = () => { cues.reverse(); drawCues(); };
 $("cueLoop").onchange = drawCues;
 $("cueReset").onclick = () => { cues = initialCues.slice(); $("cueLoop").value = "once"; drawCues(); };
 drawCues();
+// 16 分割の元の位置を保ち、指定した区間だけ新しい境界に置き換える。
+const splitUnit = rate / 8;
+const splitBase = Array.from({length:16}, (_, i) => i % 2 ? "." : "D");
+let splitFill;
+function splitScore(original = false) {
+    const first = Number($("splitStart").value), last = Number($("splitEnd").value);
+    const score = [];
+    const span = (last - first) * splitUnit;
+    for (const [i, token] of splitBase.entries()) {
+        const selected = first <= i && i < last;
+        if (!selected || original) {
+            score.push({offset:i * splitUnit, token, selected});
+        } else if (i === first) {
+            splitFill.forEach((token, k) => {
+                const offset = first * splitUnit + Math.round(span * k / splitFill.length);
+                score.push({offset, token, selected});
+            });
+        }
+    }
+    return score;
+}
+function mixSplit(original = false) {
+    const mix = new Float32Array(splitBase.length * splitUnit);
+    const pcm = cueSamples.D;
+    for (const {offset, token} of splitScore(original)) {
+        if (token === ".") continue;
+        for (let i = 0; i < pcm.length && i + offset < mix.length; i++) {
+            mix[offset + i] += pcm[i] * .75;
+        }
+    }
+    return mix;
+}
+function drawSplit() {
+    if (preview === "original" || preview === "split") stop();
+    $("splitStatus").textContent = "";
+    const first = Number($("splitStart").value), last = Number($("splitEnd").value);
+    for (const original of [true, false]) {
+        const lane = original ? $("splitBefore") : $("splitAfter");
+        const score = splitScore(original);
+        lane.replaceChildren(...score.map(({offset, token, selected}, i) => {
+            const cell = document.createElement("span");
+            const end = score[i + 1]?.offset ?? splitUnit * splitBase.length;
+            cell.style.flex = end - offset;
+            cell.classList.toggle("selected", selected);
+            cell.classList.toggle("on", token === "D");
+            if (original) cell.textContent = i;
+            return cell;
+        }));
+    }
+    const width = (last - first) * 125 / splitFill.length;
+    const spacing = width.toLocaleString("ja-JP", {maximumFractionDigits:3});
+    $("splitResult").textContent = `${first}..${last}（${first*125}〜${last*125} ms）を ${splitFill.length} 等分 · 1 マス ${Number.isInteger(width * 1000) ? "" : "約 "}${spacing}\u00a0ms`;
+    [...$("splitEdit").children].forEach((button, i) => {
+        button.setAttribute("aria-pressed", splitFill[i] === "D");
+        button.textContent = splitFill[i];
+    });
+    $("splitCode").textContent = [
+        `let kit = Kit::new([('D', Sample("hat"))])?;`,
+        `let base = kit.pattern("${splitBase.join(" ")}")?;`,
+        `let fill = kit.pattern("${splitFill.join(" ")}")?;`,
+        `let pattern = base.subdivide_range(${first}..${last}, fill)?;`,
+        "let (kit, rhythm) = kit.prepare(pattern.repeat(1)?, ms(125))?;",
+        "let hits = trace(kit, rhythm, 96_000, 128, 0, |_| 0)?;",
+        'for hit in &hits { println!("{} frames", hit.frame); }'
+    ].join("\n");
+    highlight($("splitCode"));
+}
+function resetSplitFill() {
+    splitFill = Array(Number($("splitCount").value)).fill("D");
+    const n = splitFill.length;
+    $("splitEdit").style.setProperty("--columns", Math.ceil(n / Math.ceil(n / 8)));
+    $("splitEdit").style.setProperty("--compact", Math.ceil(n / Math.ceil(n / 4)));
+    $("splitEdit").replaceChildren(...splitFill.map((_, i) => {
+        const button = document.createElement("button");
+        button.setAttribute("aria-label", `子のマス ${i} で発音`);
+        button.onclick = () => {
+            splitFill[i] = splitFill[i] === "D" ? "." : "D";
+            drawSplit();
+        };
+        return button;
+    }));
+    drawSplit();
+}
+for (let i = 0; i < 16; i++) {
+    $("splitStart").add(new Option(i, i));
+    $("splitEnd").add(new Option(i + 1, i + 1));
+    $("splitCount").add(new Option(i + 1, i + 1));
+}
+$("splitStart").onchange = () => {
+    const first = Number($("splitStart").value);
+    if (first >= Number($("splitEnd").value)) $("splitEnd").value = first + 1;
+    drawSplit();
+};
+$("splitEnd").onchange = () => {
+    const last = Number($("splitEnd").value);
+    if (last <= Number($("splitStart").value)) $("splitStart").value = last - 1;
+    drawSplit();
+};
+$("splitCount").onchange = resetSplitFill;
+$("splitReset").onclick = () => {
+    $("splitStart").value = 4;
+    $("splitEnd").value = 8;
+    $("splitCount").value = 8;
+    resetSplitFill();
+};
+$("splitReset").onclick();
 function addVoice(mix, pcm, track, slot) {
     const offset = frame(slot);
     const voice = voiceWindow(track, slot);
@@ -3475,12 +3651,15 @@ const players = {
     bar: {button: $("play"), status: $("soundStatus")},
     tail: {button: $("tailListen"), status: $("tailStatus")},
     cues: {button: $("cuePlay"), status: $("cueStatus")},
+    split: {button: $("splitPlay"), status: $("splitStatus"), lane: $("splitAfter")},
+    original: {button: $("originalPlay"), status: $("splitStatus"), lane: $("splitBefore")},
     loops: {button: $("loopPlay"), status: $("loopStatus")}
 };
 for (const player of Object.values(players)) player.label = player.button.textContent;
 function stop() {
     pending++;
     if (preview) {
+        players[preview].lane?.classList.remove("playing");
         players[preview].status.textContent = "";
         players[preview].button.textContent = players[preview].label;
     }
@@ -3503,7 +3682,7 @@ async function play(kind = "bar") {
         if (toggle) return;
     }
     preview = kind;
-    const {button, status} = players[kind];
+    const {button, status, lane} = players[kind];
     const request = ++pending;
     button.textContent = "キャンセル";
     status.textContent = "音声の準備中です。";
@@ -3514,7 +3693,8 @@ async function play(kind = "bar") {
         if (request !== pending) return;
         status.textContent = "";
         const score = kind === "loops" ? loopScore() : null;
-        const data = score ? mixLoops(score) : kind === "cues" ? mixCues() : kind === "tail" ? mixTail() : mixBar();
+        const data = lane ? mixSplit(kind === "original") : score ? mixLoops(score)
+            : kind === "cues" ? mixCues() : kind === "tail" ? mixTail() : mixBar();
         const buffer = audioContext.createBuffer(1, data.length, rate);
         buffer.copyToChannel(data,0);
         source = audioContext.createBufferSource();
@@ -3527,7 +3707,10 @@ async function play(kind = "bar") {
         button.textContent = "■  停止";
         const tick = () => {
             const elapsed = (audioContext.currentTime - start) * rate;
-            if (score) {
+            if (lane) {
+                lane.classList.add("playing");
+                lane.style.setProperty("--cursor", (100 * elapsed / data.length) + "%");
+            } else if (score) {
                 const i = Math.floor(elapsed * score.bpm / (rate * 60));
                 const row = $("loopPulses");
                 const active = row.querySelector(".live");
@@ -3559,6 +3742,8 @@ async function play(kind = "bar") {
 $("play").onclick = () => play();
 $("tailListen").onclick = () => play("tail");
 $("cuePlay").onclick = () => play("cues");
+$("splitPlay").onclick = () => play("split");
+$("originalPlay").onclick = () => play("original");
 $("loopPlay").onclick = () => play("loops");
 window.addEventListener("pagehide", stop);
 $("toLog").onclick = () => { $("trace").open = true; };
