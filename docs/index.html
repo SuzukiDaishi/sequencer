@@ -115,6 +115,27 @@ pre.long{max-height:68vh}
 .tools .reset{margin-left:auto}
 .stats{gap:8px 21px;margin-top:16px;color:#bfceca;font-size:13px}
 .stats output{color:#fff;font-weight:bold}
+#cueReadout{font-weight:bold;font-size:clamp(18px,3vw,23px);margin:10px 0 14px}
+#cueSteps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.cue-step{display:grid;gap:9px;padding:12px;border-radius:9px;background:#f2f6f2;text-align:center;min-width:0}
+.cue-step.live{box-shadow:inset 0 0 0 3px var(--accent)}
+.cue-step small{font:13px/1.5 var(--mono)}
+.cue-step select,.cue-step button{width:100%;min-width:0;justify-content:center;padding:7px}
+.cue-step select{font-weight:bold;text-align:center}
+.cue-step svg{width:100%;height:46px;color:var(--accent)}
+.cue-step button[aria-pressed=true]{color:#893711;background:#ffe4cf;border-color:#efbf9e}
+.cue-step button[aria-pressed=true]+svg{color:var(--warm)}
+.cue-step button:disabled{cursor:default;opacity:.65}
+#cueFigure .row{margin:16px 0 8px;gap:8px}
+#cuePlay{background:var(--accent);color:white;border-color:var(--accent)}
+#cueStatus{font-size:14px;color:var(--warm)}
+@media(max-width:540px){
+  #cueSteps{gap:4px}
+  .cue-step{padding:8px 4px}
+  .cue-step small{font-size:11px}
+  .cue-step select,.cue-step button{font-size:13px;padding:7px 0}
+  #cueFigure .row button{padding:8px;font-size:13px}
+}
 #soundStatus{color:#ffd4aa;font-size:14px}
 #patterns pre{padding:14px 20px}
 .switches{display:flex;gap:6px;flex-wrap:wrap}
@@ -219,7 +240,7 @@ nav a.sub{font-size:13px;padding:3px 8px 3px 22px}
 #recipes button{padding:8px 3px;font-size:13px}
 #recipes button:last-child{grid-column:1/-1}
 .scope-tree{font-size:13px}
-.recipe pre,#integration pre,#flow pre,#dsp pre,#timing pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:13px 11px;font-size:12px}
+.recipe pre,#integration pre,#flow pre,#patterns pre,#dsp pre,#timing pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:13px 11px;font-size:12px}
 #trackClock .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #trackClock select{width:100%;font-size:13px}
 .recipe .codehead,#integration .codehead,#flow .codehead,#dsp .codehead{font-size:12px;display:grid;grid-template-columns:1fr auto}
@@ -295,6 +316,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#channels" class="sub"><span>→</span>チャンネルと配置</a>
   <a href="#monitor" class="sub"><span>→</span>イベントと再生状態</a>
   <a href="#patterns"><span>03</span>パターンの書き方</a>
+  <a href="#named-steps" class="sub"><span>→</span>音ごとの逆再生と休み</a>
   <b>ENGINE DESIGN</b>
   <a href="#samples"><span>04</span>波形の入力と分割</a>
   <a href="#timing"><span>05</span>時間と発音位置</a>
@@ -887,7 +909,41 @@ let hat   = "x.x. x.x. x.x. x.x.";</code></pre>
 let kick = Grid { steps: 16, hits: vec![0, 8] };
 let hat: Vec&lt;usize&gt; = (0..16).step_by(2).collect();</code></pre></div>
   <p>配列を受け取る API では、範囲外の位置や重複を入力時に検出する案です。たとえば <code>[0, 16]</code> の 16 は次の小節の先頭です。黙って 0 に戻すと二重に発音しかねません。空の配列は、意図した無音のトラックとして扱えます。</p>
-  <div class="callout"><strong>拡張するなら</strong><br>1 行で複数のスライスを演奏するときは、各発音を <code>(位置, 素材 ID, 音量)</code> で記述する方法があります。単純な文字列から始めた利用者も同じ再生処理を使えるよう、両方を内部の発音イベントへ変換します。</div>
+  <h3 id="named-steps">A → 逆B → 休 → D を 1 トラックで鳴らす</h3>
+  <p>音に名前を付けると、<code>A ~B . D</code> の 4 マスで書けます。<code>~B</code> はこのマスだけ B の波形を末尾から読む指定です。<code>.</code> は 1 マス休みます。次の D は順再生です。</p>
+  <figure class="sheet" id="cueFigure">
+    <div class="fig">ONE TRACK &nbsp; / &nbsp; 120 BPM · 4/4</div>
+    <p id="cueReadout" aria-live="polite">A → 逆B → 休 → D</p>
+    <div id="cueSteps" role="group" aria-label="各マスの音と向き"></div>
+    <div class="row">
+      <button type="button" id="cuePlay">▶ 試聴</button>
+      <button type="button" id="cueFlip">並びを反転</button>
+      <button type="button" id="cueReset">初期値に戻す</button>
+    </div>
+    <div id="cueStatus" role="status"></div>
+    <figcaption>マスごとに音を選び、方向ボタンで順再生と逆再生を切り替えられます。試聴用に A はキック、B はスネア、D はハイハットを使います。波形は各音の形を拡大して表示しています。第 1 章のパターンとは独立しています。</figcaption>
+  </figure>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 上の 4 マスと連動</span><button data-copy="cueCode">コピー</button></div>
+<pre><code id="cueCode">let kit = Kit::new([('A', a), ('B', b), ('D', d)])?;
+let pattern = kit.pattern("A ~B . D")?;
+song.track(kit, pattern)?;</code></pre></div>
+  <p><code>a</code>、<code>b</code>、<code>d</code> は登録済みの波形や切り出した区間です。異なる型の Tone を混ぜる場合は、登録時にそれぞれ <a href="#wrap"><code>.boxed()</code></a> を使えます。譜面は音の名前と向きだけを持ち、同じ B を <code>B ~B B .</code> と何度使っても元の波形を変更しません。</p>
+  <details>
+    <summary>同じ指定を Rust の配列で作る</summary>
+    <div class="snippet"><div class="codehead"><span>Rust 案 · 選択中のマスを配列に変換</span><button data-copy="cueArray">コピー</button></div>
+<pre><code id="cueArray">use Cue::{Play, Reverse, Rest};
+
+let kit = Kit::new([('A', a), ('B', b), ('D', d)])?;
+let pattern = kit.steps([Play('A'), Reverse('B'), Rest, Play('D')])?;
+song.track(kit, pattern)?;</code></pre></div>
+    <p>文字列も配列も同じ譜面を作ります。名前付きの文字列では A〜Z の英大文字 1 個を名前にし、マスを半角空白で区切ります。<code>~</code> 単独、<code>~.</code>、未登録の名前、空の譜面はエラーです。休みだけの譜面は指定したマス数の休みになります。従来の <code>x...</code> はそのまま使えます。</p>
+  </details>
+  <ul>
+    <li><strong>休みは時間を使います。</strong> 初期値では 0 秒で A、0.5 秒で逆 B、1 秒で休み、1.5 秒で D が始まり、2 秒で次の周に入ります。長い B の余韻は休みの間も続きます。休みを完全な無音にしたい場合は B の区間とフェードを調整します。</li>
+    <li><strong>向きは発音ごとに決まります。</strong> 多チャンネルでも、1 フレーム内のチャンネル順は保ちます。<a href="#playback">並びだけを反転</a>すると D → 休 → 逆B → A です。元の並びで <code>kit.reverse()</code> を掛けると逆A → B → 休 → 逆D になります。</li>
+    <li><strong>繰り返しは Grid と共通です。</strong> 1 周をトラックの 1 小節に収めます。<code>pattern.repeat(2)?</code> で 2 回に限定し、<a href="#track-loops">トラック全体のループ</a>にも組み込めます。確率で B を見送っても D の位置は動きません。</li>
+  </ul>
+  <p class="note"><a href="#contract-test">Rust 教材</a>で初期値の発音時刻と向きを確認できます。教材では 1 マスを 500 ms として計算します。本体の API 案では拍子と BPM から求めます。</p>
 </section>
 <section id="samples">
   <span class="chapter">04 &nbsp; / &nbsp; SAMPLE INPUT</span>
@@ -1063,6 +1119,7 @@ assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre><
   <p>この例は区間末尾で最後の値を保持します。多チャンネルでは同じ時刻・同じ補間係数を使い、各チャンネル内で前後のフレームを読みます。交互配置の隣の要素は別のチャンネルなので、次の時刻へはチャンネル数だけ進みます。高速再生では高い周波数が折り返して雑音になるため、音質を重視する場合は帯域制限付きリサンプリングを検討します。途中で速度を変更するときは現在の位置を保ち、次の増分から変えます。</p>
   <p>半音数 <code>n</code> に対する周波数比は <code>2^(n/12)</code> です。この比を読む速さに掛けると長さも変わります。長さと音程を独立に指定するには、時間伸縮やピッチシフト用の処理が必要です。打音の立ち上がり、処理の遅延、CPU 負荷を音源ごとに評価します。</p>
   <h3>二つの逆再生を組み合わせる</h3>
+  <p>1 音だけを逆向きにしたい場合は<a href="#named-steps">第 3 章で B だけ反転する例</a>を試せます。</p>
   <p>4 ステップの譜面 <code>A . B C</code> を考えます。A の素材が <code>[1, 2, 3]</code> なら、A の波形を反転した場合だけ <code>[3, 2, 1]</code> と読みます。下の表では反転した波形を「逆」と記します。</p>
   <div class="tbl"><table>
     <thead><tr><th>順序を反転</th><th>波形を反転</th><th>再生される順番</th></tr></thead>
@@ -1249,7 +1306,7 @@ let kick = Sample::interleaved(pcm, spec.sample_rate, layout)?;</code></pre></di
   <p>この例は通常のモノラルとステレオ用です。サラウンド WAV では、利用できる場合は WAVEFORMATEXTENSIBLE のチャンネルマスクからスピーカーと順序を読み、<a href="#channels">内部の順序</a>に並べ直します。6 本という情報だけで 5.1ch の配置を決めることはできません。マスクの欠落・不一致や、デコーダーが役割を返さない場合は明示指定を求めるか、独立した N 本として保持します。書き出し時もマスクと実データの順序を一致させます。</p>
 
   <h3 id="tones">7.2　発音するたびに音を選ぶ</h3>
-  <p>1 回の合図で 1 回選びます。休みや確率判定で見送った位置では、選択の順番を進めません。以下の配列の各要素は、事前に用意した音です。</p>
+  <p>マスごとに音を指定する場合は<a href="#named-steps">名前を付けた Kit</a>を使います。ここでは合図のたびに音を選びます。休みや確率判定で見送った位置では、選択の順番を進めません。以下の配列の各要素は、事前に用意した音です。</p>
   <div class="snippet"><div class="codehead"><span>Rust 案 · 順番の循環・指定順の反復・毎回の抽選</span><button data-copy="api5">コピー</button></div>
 <pre><code id="api5">let cycle = RoundRobin::new([a, b, c, d])?;
 let order = RoundRobin::new([s0, s4, s2, s1])?;
@@ -1529,7 +1586,7 @@ song.track(kick, rhythm)?;</code></pre></div>
     });
 
 song.track(hat, rhythm)?;</code></pre></div>
-  <p>この例の最終的な強さは 0.5 です。<code>Hit</code> は一音の強さと任意の加工指定を持ち、時刻はエンジンが別に保持します。<code>map_hits</code> はチェーン上でそこまで届いた発音候補にだけ、生成順に 1 回適用します。実際に鳴る順番で数えたい場合は次の <code>tone_fn</code> を使います。</p>
+  <p>この例の最終的な強さは 0.5 です。<code>Hit</code> は一音の強さ、任意の音の名前と反転指定を持ち、時刻はエンジンが別に保持します。<code>map_hits</code> はチェーン上でそこまで届いた発音候補にだけ、生成順に 1 回適用します。実際に鳴る順番で数えたい場合は次の <code>tone_fn</code> を使います。</p>
 
   <h4 id="closures">C　クロージャ二つで演奏を組み立てる</h4>
   <p>先ほどのリズムに「発音 3 回ごとに強くする」を重ねます。どちらのルールにも新しい型の定義は要りません。</p>
@@ -1674,7 +1731,7 @@ song.track(sample.speed(EaseIn)?, "x... .... x... ....")?;</code></pre></div>
 ./demo
 rustc --edition=2021 --test api_contract.rs -o checks
 ./checks</code></pre></div>
-  <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて二つの音を重ねたときの設定を確認できます。</p>
+  <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて二つの音を重ねたときの設定と、<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
   <p><code>trace</code> の最後の引数は、元の時刻を受け取り、移動量を符号付きフレーム数で返します。たとえば <code>trace(tone, rhythm, 6000, 128, 240, |_| -240)?</code> は一律 5 ms の前倒しです。曲頭の音は 0 に留まり、元の位置が 6,000 の音は 5,760 で出ます。書き出す範囲は補正後の時刻で判定します。<a href="#review">境界条件のレビューを見る</a>。</p>
   <p class="note">この教材は 48 kHz・整数ミリ秒・オフライン専用の小さな検証例です。拍の変換、実時間のキュー、実際の DSP、公開クレートは含みません。HTML 単体で読んでいる場合は <a href="https://github.com/SuzukiDaishi/sequencer/blob/main/docs/api_contract.rs">GitHub のソース</a>からも取得できます。音を出力する教材は<a href="#example">第 8 章</a>です。</p>
 
@@ -2145,6 +2202,7 @@ mod tests {
       <tr><td>範囲と終了</td><td>16 分割の 4..8 を 4 回鳴らし、次の列が 1 小節後に始まること。余韻、休符だけの区間、途中のテンポ変更、無限反復の一括出力と、空区間のエラーも確認する。</td></tr>
       <tr><td>テンポの独立性</td><td>曲を 120 から 60 BPM に変えても、90 BPM 固定のトラックでは拍と拍指定のカーブが元の速さで進むこと。追従に戻す境界で重複・欠落がなく、ブロック長を変えてもステムが揃うこと。</td></tr>
       <tr><td>変化の境界</td><td>テンポ変更や方向転換を発音時刻の直前・同時・直後に入れ、現在の音と次の音の扱いを比較する。</td></tr>
+      <tr><td>名前付きの譜面</td><td><code>A ~B . D</code> を 2 周し、B だけが毎回逆向きになること。B を見送っても D の位置が変わらず、曲頭や周回をまたいでも名前と向きが混ざらないこと。</td></tr>
       <tr><td>分割と反転</td><td>空区間、範囲外、1 フレームだけの区間を試す。ステレオの左右が入れ替わらず、隣の区間を読まないこと。</td></tr>
       <tr><td>乱数の再現性</td><td>同じシードでブロック長を変え、音の選択・強弱・時刻が一致すること。音の抽選だけを変えて時刻が変わらないこと。</td></tr>
       <tr><td>状態とイベント</td><td>切り替えと発音が同時なら状態を先に反映する案を試す。通知だけのトラックでは PCM に音が加わらず、同じ位置で通知が重複しないこと。</td></tr>
@@ -2361,6 +2419,7 @@ let patterns = defaults.slice();
 let arrayMode = false;
 let audioContext, playing, animation, pending = 0, toastTimer;
 let active = -1;
+let preview = null;
 const cells = [];
 function notify(message) {
     clearTimeout(toastTimer);
@@ -2441,7 +2500,7 @@ function timingLog() {
     $("log").replaceChildren(rows);
 }
 function update() {
-    stop();
+    if (preview === "bar") stop();
     $("soundStatus").textContent = "";
     const bpm = Number($("bpm").value);
     const n = frame(16);
@@ -2490,6 +2549,91 @@ function drum(track) {
     }
     return samples;
 }
+// 第 3 章の独立した 4 マス。記号ごとの原音は読み取り専用として共有する。
+const cueSamples = {A: drum(0), B: drum(1), D: drum(2)};
+const initialCues = ["A", "~B", ".", "D"];
+const cueLength = rate / 2;
+let cues = initialCues.slice();
+function mixCues() {
+    const mix = new Float32Array(cues.length * cueLength);
+    cues.forEach((token, step) => {
+        if (token === ".") return;
+        const pcm = cueSamples[token.at(-1)];
+        const offset = step * cueLength;
+        for (let i = 0; i < pcm.length && offset + i < mix.length; i++) {
+            const src = token.startsWith("~") ? pcm.length - 1 - i : i;
+            mix[offset + i] += pcm[src] * .55;
+        }
+    });
+    return mix;
+}
+function cueWave(token) {
+    if (token === ".") return "M0 24H120";
+    const pcm = cueSamples[token.at(-1)];
+    const lines = [];
+    for (let i = 0; i < 60; i++) {
+        const bin = token.startsWith("~") ? 59 - i : i;
+        let peak = 0;
+        for (let j = Math.floor(bin * pcm.length / 60); j < (bin + 1) * pcm.length / 60; j++) {
+            peak = Math.max(peak, Math.abs(pcm[j]));
+        }
+        const h = Math.max(0.45, peak * 48);
+        lines.push("M" + (2*i+1) + " " + (24-h) + "v" + (2*h));
+    }
+    return lines.join(" ");
+}
+const cueSlots = cues.map((_, i) => {
+    const card = document.createElement("div");
+    card.className = "cue-step";
+    card.innerHTML = `<small>${i/2} s</small>
+        <select aria-label="${i+1} 拍目の音">
+            <option>A</option><option>B</option><option>D</option><option value=".">休</option>
+        </select>
+        <button type="button" aria-label="${i+1} 拍目の逆再生"></button>
+        <svg viewBox="0 0 120 48" aria-hidden="true"><path stroke="currentColor" stroke-width="1.5"/></svg>`;
+    const select = card.querySelector("select");
+    const button = card.querySelector("button");
+    select.onchange = () => {
+        const flip = select.value !== "." && cues[i].startsWith("~");
+        cues[i] = (flip ? "~" : "") + select.value;
+        drawCues();
+    };
+    button.onclick = () => {
+        cues[i] = cues[i].startsWith("~") ? cues[i].slice(1) : "~" + cues[i];
+        drawCues();
+    };
+    $("cueSteps").append(card);
+    return {card, select, button, path: card.querySelector("path")};
+});
+function markCue(index) {
+    cueSlots.forEach(({card}, i) => card.classList.toggle("live", i === index));
+}
+function drawCues() {
+    if (preview === "cues") stop();
+    $("cueStatus").textContent = "";
+    cueSlots.forEach(({select, button, path}, i) => {
+        const token = cues[i];
+        const reverse = token.startsWith("~");
+        select.value = token.at(-1);
+        button.disabled = token === ".";
+        button.setAttribute("aria-pressed", reverse);
+        button.textContent = button.disabled ? "休み" : reverse ? "逆再生" : "順再生";
+        path.setAttribute("d", cueWave(token));
+    });
+    $("cueReadout").textContent = cues.map(t => t === "." ? "休" : t.replace("~", "逆")).join(" → ");
+    const bindings = "let kit = Kit::new([('A', a), ('B', b), ('D', d)])?;";
+    const items = cues.map(t => t === "." ? "Rest" :
+        (t.startsWith("~") ? "Reverse" : "Play") + "('" + t.at(-1) + "')");
+    $("cueCode").textContent = [bindings, 'let pattern = kit.pattern("' + cues.join(" ") + '")?;',
+        "song.track(kit, pattern)?;"].join("\n");
+    $("cueArray").textContent = ["use Cue::{Play, Reverse, Rest};", "", bindings,
+        "let pattern = kit.steps([" + items.join(", ") + "])?;", "song.track(kit, pattern)?;"].join("\n");
+    highlight($("cueCode"));
+    highlight($("cueArray"));
+}
+$("cueFlip").onclick = () => { cues.reverse(); drawCues(); };
+$("cueReset").onclick = () => { cues = initialCues.slice(); drawCues(); };
+drawCues();
 function mixBar() {
     const mix = new Float64Array(frame(16));
     patterns.forEach((pattern,track) => {
@@ -2520,18 +2664,28 @@ function stop() {
     }
     cancelAnimationFrame(animation);
     mark(-1);
+    markCue(-1);
+    preview = null;
+    $("cuePlay").textContent = "▶ 試聴";
     $("play").textContent = "▶  1 小節再生";
 }
-async function play() {
-    if (playing) { stop(); return; }
+async function play(kind = "bar") {
+    if (preview) {
+        const toggle = preview === kind;
+        stop();
+        if (toggle) return;
+    }
+    preview = kind;
+    const named = kind === "cues";
+    const status = $(named ? "cueStatus" : "soundStatus");
     const request = ++pending;
-    $("soundStatus").textContent = "";
+    status.textContent = "";
     let source;
     try {
         if (!audioContext || audioContext.state === "closed") audioContext = new AudioContext();
         await audioContext.resume();
         if (request !== pending) return;
-        const data = mixBar();
+        const data = named ? mixCues() : mixBar();
         const buffer = audioContext.createBuffer(1, data.length, rate);
         buffer.copyToChannel(data,0);
         source = audioContext.createBufferSource();
@@ -2541,12 +2695,16 @@ async function play() {
         const start = audioContext.currentTime;
         source.start(start);
         playing = source;
-        $("play").textContent = "■  停止";
+        $(named ? "cuePlay" : "play").textContent = "■  停止";
         const tick = () => {
             const elapsed = (audioContext.currentTime - start) * rate;
-            let i = 0;
-            while (i < 15 && elapsed >= frame(i+1)) i++;
-            mark($("reverseSteps").checked ? 15-i : i);
+            if (named) {
+                markCue(Math.floor(elapsed / cueLength));
+            } else {
+                let i = 0;
+                while (i < 15 && elapsed >= frame(i+1)) i++;
+                mark($("reverseSteps").checked ? 15-i : i);
+            }
             animation = requestAnimationFrame(tick);
         };
         tick();
@@ -2558,10 +2716,11 @@ async function play() {
             source.disconnect();
         }
         stop();
-        $("soundStatus").textContent = "音声を開始できませんでした。ブラウザの音声再生設定を確認してください。";
+        status.textContent = "音声を開始できませんでした。ブラウザの音声再生設定を確認してください。";
     }
 }
-$("play").onclick = play;
+$("play").onclick = () => play();
+$("cuePlay").onclick = () => play("cues");
 $("toLog").onclick = () => { $("trace").open = true; };
 $("reset").onclick = () => {
     patterns = defaults.slice();

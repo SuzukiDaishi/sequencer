@@ -40,6 +40,36 @@ class GuideTests(unittest.TestCase):
     def tearDown(self):
         self.assertEqual(self.errors, [])
 
+    def test_named_steps(self):
+        page = self.page
+        self.assertEqual(page.locator("#cueReadout").text_content(), "A → 逆B → 休 → D")
+        self.assertIn('kit.pattern("A ~B . D")', page.locator("#cueCode").text_content())
+        self.assertIn("Play('A'), Reverse('B'), Rest, Play('D')", page.locator("#cueArray").text_content())
+        self.assertTrue(page.locator("#cueSteps button").nth(2).is_disabled())
+        # 波形を先頭から全サンプル照合。休符も 24,000 フレームを使う。
+        page.evaluate("""() => {
+            const pcm = mixCues();
+            if (pcm.length !== 96000) throw Error("bar length");
+            const sources = [drum(0), drum(1).reverse(), [], drum(2)];
+            for (let i = 0; i < pcm.length; i++) {
+                const sample = sources[Math.floor(i / 24000)][i % 24000] ?? 0;
+                if (pcm[i] !== Math.fround(sample * .55)) throw Error("sample " + i);
+            }
+        }""")
+        page.locator("#cueFlip").click()
+        self.assertIn('"D . ~B A"', page.locator("#cueCode").text_content())
+        page.locator("#cueSteps select").nth(1).select_option("B")
+        self.assertIn('"D B ~B A"', page.locator("#cueCode").text_content())
+        self.assertTrue(page.evaluate("""() => {
+            const pcm = mixCues();
+            return drum(1).every((x, i) => pcm[24000 + i] === Math.fround(x * .55)
+                && pcm[48000 + 6239 - i] === pcm[24000 + i]);
+        }"""))
+        page.locator("#cueSteps button").nth(2).click()
+        self.assertIn('"D B B A"', page.locator("#cueCode").text_content())
+        page.locator("#cueReset").click()
+        self.assertEqual(page.locator("#cueReadout").text_content(), "A → 逆B → 休 → D")
+
     def test_playback_race(self):
         # 先の resume が失敗しても、後から開始した音は止めない。
         result = self.page.evaluate("""async () => {
@@ -53,13 +83,13 @@ class GuideTests(unittest.TestCase):
             const first = play();
             stop();
             audioContext.resume = async () => {};
-            await play();
+            await play("cues");
             const second = playing;
             rejectFirst(new Error("cancelled"));
             await first;
-            return [!!second && playing === second, $("soundStatus").textContent];
+            return [!!second && playing === second, preview, $("soundStatus").textContent];
         }""")
-        self.assertEqual(result, [True, ""])
+        self.assertEqual(result, [True, "cues", ""])
 
     def test_failed_start(self):
         result = self.page.evaluate("""async () => {

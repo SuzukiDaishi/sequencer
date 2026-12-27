@@ -5,6 +5,7 @@
 最初に、ライブラリを使う開発者が書くコードを比較できます。公開 API は設計案です。第 1 章のブラウザ試聴、第 2 章のチャンネル変換、第 7 章の発音順の検証、第 8 章の WAV 出力は、ライブラリ本体がなくても動作します。
 
 - [最初の一音と用途別のコード例](https://suzukidaishi.github.io/sequencer/#dx)
+- [A → 逆B → 休 → D を編集して試聴する](https://suzukidaishi.github.io/sequencer/#named-steps)
 - [実装前のレビューと教材で修正した問題](https://suzukidaishi.github.io/sequencer/#review)
 - [コアと拡張の境界](https://suzukidaishi.github.io/sequencer/#core)
 - [Tone・シーケンス・マスターの音量を比較する](https://suzukidaishi.github.io/sequencer/#mix)
@@ -75,7 +76,19 @@ Rust から音声波形を並べ、再生しながら鳴り方を変えられる
 | 文字列 | `"x... .... x... ...."` | 複数のトラックを縦に並べ、リズムを見比べる |
 | 発音位置の配列 | `[0, 8]` | 先頭を 0 として、計算で音を置いたり移動したりする |
 
-配列の例では、1 小節が 16 ステップであることを別に指定する。どちらの記法でも同じ位置に同じ音が鳴ることを、使い勝手を確かめる基準にする。1 トラックに複数の音を置きたい場合は、位置と波形の識別子を組にする方法も考えられる。
+配列の例では、1 小節が 16 ステップであることを別に指定する。どちらの記法でも同じ位置に同じ音が鳴ることを、使い勝手を確かめる基準にする。1 トラックで音を使い分ける場合は、次のように名前を付ける。
+
+## A → 逆B → 休 → D を 1 トラックで鳴らす
+
+```rust
+let kit = Kit::new([('A', a), ('B', b), ('D', d)])?;
+let pattern = kit.pattern("A ~B . D")?;
+song.track(kit, pattern)?;
+```
+
+`~B` はこのマスの B だけを逆再生する。`.` は前の音の余韻を残し、1 マス進む。4/4・120 BPM の 1 小節では、0 秒に A、0.5 秒に逆 B、1 秒に休み、1.5 秒に D。並びを反転すると D → 休 → 逆B → A になる。
+
+配列でも `kit.steps([Cue::Play('A'), Cue::Reverse('B'), Cue::Rest, Cue::Play('D')])?` と書ける。名前と向きは発音ごとに持つため、同じ素材を順方向と逆方向の両方で使える。[ブラウザの試聴](https://suzukidaishi.github.io/sequencer/#named-steps)では 4 マスを編集できる。[Rust 教材](./api_contract.rs)では 1 マスを 500 ms に固定し、発音時刻と向きを記録する。
 
 ## トラックごとにテンポと分割数を変える
 

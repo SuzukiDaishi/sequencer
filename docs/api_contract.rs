@@ -3,9 +3,23 @@
 //! rustc --edition=2021 --test api_contract.rs -o checks && ./checks
 //! 時刻は 48 kHz・整数ミリ秒限定。Vec を使うオフライン検証用で、実時間処理用ではない。
 
+use std::collections::BTreeMap;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Hit {
     velocity: f32,
+    key: Option<char>,
+    reversed: bool,
+}
+
+impl Hit {
+    fn plain(velocity: f32) -> Self {
+        Self {
+            velocity,
+            key: None,
+            reversed: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -124,6 +138,89 @@ trait ToneExt: Tone + Sized {
 }
 impl<T: Tone> ToneExt for T {}
 
+// 譜面は音の名前だけを持つ。素材や選択状態は Kit に一度だけ登録する。
+struct Kit<T>(BTreeMap<char, T>);
+
+enum Cue {
+    Play(char),
+    Reverse(char),
+    Rest,
+}
+
+struct Pattern(Vec<Option<Hit>>);
+
+impl<T: Tone> Kit<T> {
+    fn new(tones: impl IntoIterator<Item = (char, T)>) -> Result<Self, &'static str> {
+        let mut kit = BTreeMap::new();
+        for (key, tone) in tones {
+            if !key.is_ascii_uppercase() || kit.insert(key, tone).is_some() {
+                return Err("invalid or duplicate key");
+            }
+        }
+        Ok(Self(kit))
+    }
+
+    fn pattern(&self, text: &str) -> Result<Pattern, String> {
+        let tokens = text.split(' ').filter(|s| !s.is_empty());
+        let cues = tokens.enumerate().map(|(i, token)| match token.as_bytes() {
+            b"." => Ok(Cue::Rest),
+            [key @ b'A'..=b'Z'] => Ok(Cue::Play(*key as char)),
+            [b'~', key @ b'A'..=b'Z'] => Ok(Cue::Reverse(*key as char)),
+            _ => Err(format!("step {i}: invalid token {token:?}")),
+        });
+        self.steps(cues.collect::<Result<Vec<_>, _>>()?)
+    }
+
+    fn steps(&self, cues: impl IntoIterator<Item = Cue>) -> Result<Pattern, String> {
+        let mut hits = Vec::new();
+        for (i, cue) in cues.into_iter().enumerate() {
+            let (key, reversed) = match cue {
+                Cue::Rest => {
+                    hits.push(None);
+                    continue;
+                }
+                Cue::Play(key) => (key, false),
+                Cue::Reverse(key) => (key, true),
+            };
+            if !self.0.contains_key(&key) {
+                return Err(format!("step {i}: unknown key {key}"));
+            }
+            hits.push(Some(Hit {
+                velocity: 1.0,
+                key: Some(key),
+                reversed,
+            }));
+        }
+        if hits.is_empty() {
+            return Err("empty pattern".into());
+        }
+        Ok(Pattern(hits))
+    }
+}
+
+impl<T: Tone> Tone for Kit<T> {
+    fn trigger(&mut self, ctx: &mut TriggerContext<'_>) {
+        if let Some(tone) = ctx.hit.key.and_then(|key| self.0.get_mut(&key)) {
+            tone.trigger(ctx);
+        } else {
+            ctx.error.get_or_insert("missing tone");
+        }
+    }
+}
+
+impl Pattern {
+    // 教材ではトラックの拍時計の代わりに、1 マスの長さを直接渡す。
+    fn every(self, advance: Millis) -> impl Sequence {
+        generate(move |step| {
+            let i = (step.index % self.0.len() as u64) as usize;
+            Some(Step {
+                hit: self.0[i],
+                advance,
+            })
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Millis(u32);
 fn ms(n: u32) -> Millis {
@@ -138,7 +235,7 @@ struct Step {
 impl Step {
     fn hit(advance: Millis) -> Self {
         Self {
-            hit: Some(Hit { velocity: 1.0 }),
+            hit: Some(Hit::plain(1.0)),
             advance,
         }
     }
@@ -237,7 +334,7 @@ fn trace(
                 frame,
                 hit,
                 gain: 1.0,
-                reversed: false,
+                reversed: hit.reversed,
                 log: &mut log,
                 error: &mut error,
             });
@@ -250,7 +347,7 @@ fn trace(
     Ok(log)
 }
 
-fn main() -> Result<(), &'static str> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let soft = Sample("soft");
     let hard = Sample("hard");
     let mut count = 0;
@@ -277,12 +374,90 @@ fn main() -> Result<(), &'static str> {
         hit
     });
     println!("{:?}", trace(pair, once, 4800, 256, 0, |_| 0)?);
+
+    // 120 BPM・4/4 の 1 小節。3 拍目には新しい音を鳴らさない。
+    let kit = Kit::new([('A', Sample("A")), ('B', Sample("B")), ('D', Sample("D"))])?;
+    let pattern = kit.pattern("A ~B . D")?;
+    for play in trace(kit, pattern.every(ms(500)), 96_000, 128, 0, |_| 0)? {
+        let direction = if play.reversed { "逆" } else { "" };
+        println!("{} ms: {direction}{}", play.frame / 48, play.name);
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn kit() -> Kit<Sample> {
+        Kit::new([('A', Sample("A")), ('B', Sample("B")), ('D', Sample("D"))]).unwrap()
+    }
+
+    #[test]
+    fn named_steps_follow_slots_across_loops() {
+        use Cue::{Play, Rest, Reverse};
+        for block in [127, 128, 512, 96_000, 192_000] {
+            let kit = kit();
+            let pattern = kit.pattern("A ~B . D").unwrap();
+            let typed = kit
+                .steps([Play('A'), Reverse('B'), Rest, Play('D')])
+                .unwrap();
+            assert_eq!(pattern.0, typed.0);
+            let log = trace(kit, pattern.every(ms(500)), 192_000, block, 0, |_| 0).unwrap();
+            assert_eq!(
+                log.iter()
+                    .map(|p| (p.frame, p.name, p.reversed))
+                    .collect::<Vec<_>>(),
+                [
+                    (0, "A", false),
+                    (24_000, "B", true),
+                    (72_000, "D", false),
+                    (96_000, "A", false),
+                    (120_000, "B", true),
+                    (168_000, "D", false)
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn direction_belongs_to_the_hit_even_after_reordering() {
+        let kit = kit();
+        let pattern = kit.pattern("B ~B . D").unwrap();
+        let rhythm = pattern.every(ms(5)).map_hits(|mut hit| {
+            hit.velocity = 0.4;
+            hit
+        });
+        // 先頭の B を休符の位置まで遅らせる。全体の反転と ~B は打ち消し合う。
+        let log = trace(kit.reverse(), rhythm, 960, 127, 0, |t| {
+            if t == 0 {
+                480
+            } else {
+                0
+            }
+        })
+        .unwrap();
+        assert_eq!(
+            log.iter()
+                .map(|p| (p.frame, p.name, p.reversed))
+                .collect::<Vec<_>>(),
+            [(240, "B", false), (480, "B", true), (720, "D", true)]
+        );
+        assert!(log.iter().all(|p| p.level == 0.4));
+    }
+
+    #[test]
+    fn validate_cues_before_playback() {
+        assert!(Kit::new([('A', Sample("1")), ('A', Sample("2"))]).is_err());
+        let kit = kit();
+        for bad in ["", "   ", "A ~", "A ~.", "~~B", "A B\tD", "C", "A ~C"] {
+            assert!(kit.pattern(bad).is_err(), "{bad:?}");
+        }
+        let silent = kit.pattern(" .  . ").unwrap();
+        assert!(trace(kit, silent.every(ms(1)), 960, 128, 0, |_| 0)
+            .unwrap()
+            .is_empty());
+    }
 
     #[test]
     fn scoped_modifiers() {
@@ -354,9 +529,7 @@ mod tests {
     fn equal_times_keep_generation_order() {
         let rhythm = generate(|step| {
             (step.index < 2).then(|| Step {
-                hit: Some(Hit {
-                    velocity: if step.index == 0 { 0.8 } else { 0.2 },
-                }),
+                hit: Some(Hit::plain(if step.index == 0 { 0.8 } else { 0.2 })),
                 advance: ms(5),
             })
         });
@@ -414,7 +587,7 @@ mod tests {
     #[test]
     fn invalid_velocity_and_gain_are_rejected() {
         for velocity in [f32::NAN, f32::INFINITY, -0.1, 1.1] {
-            let rhythm = generate(|_| Some(Step::hit(ms(1)))).map_hits(|_| Hit { velocity });
+            let rhythm = generate(|_| Some(Step::hit(ms(1)))).map_hits(|_| Hit::plain(velocity));
             assert_eq!(
                 trace(Sample("a"), rhythm, 48, 48, 0, |_| 0),
                 Err("invalid velocity")
