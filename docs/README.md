@@ -1,6 +1,14 @@
 # Sequencer の構想
 
-**[HTML 版の設計資料を開く](./index.html)** — 1 小節の編集と試聴、発音時刻の一覧、波形の分割図、実行できる Rust サンプルを収録しています。
+**[GitHub Pages で設計資料を読む](https://suzukidaishi.github.io/sequencer/)** · [HTML ファイル](./index.html)
+
+最初に、ライブラリを使う開発者が書くコードを比較できます。公開 API は設計案です。第 1 章のブラウザ試聴と第 8 章の Rust 教材は、ライブラリ本体がなくても動作します。
+
+- [最初の一音と用途別のコード例](https://suzukidaishi.github.io/sequencer/#dx)
+- [波形の入力と音の選び方](https://suzukidaishi.github.io/sequencer/#input)
+- [タイミング、確率、リズムの入れ子](https://suzukidaishi.github.io/sequencer/#sequences)
+- [フェード、速度、ピッチ、BPM の変更](https://suzukidaishi.github.io/sequencer/#automation)
+- [Tone、Sequence、Automation の拡張方法](https://suzukidaishi.github.io/sequencer/#traits)
 
 リポジトリのファイル表示で HTML のソースが見える場合は、`docs/index.html` を保存してブラウザで開いてください。外部ライブラリやサーバーは不要です。第 8 章から、編集したパターンを含む `render.rs` を保存できます。ライブラリ本体の API は設計段階です。
 

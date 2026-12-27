@@ -125,6 +125,27 @@ pre.long{max-height:68vh}
 #toast{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);font-size:14px;background:var(--ink);color:white;border-radius:8px;z-index:12}
 #toast:not(:empty){padding:10px 16px}
 footer{border-top:1px solid var(--border);margin-top:48px;padding-top:18px;display:flex;justify-content:space-between;font-size:14px}
+nav a.sub{font-size:13px;padding:4px 10px 4px 27px}
+#recipes{margin:24px 0 0}
+.recipe .snippet{margin:12px 0}
+#dx .row{margin-top:18px}
+.api-index{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--border);overflow:hidden;border-radius:10px;gap:1px;background:var(--border)}
+.api-index a{padding:12px 16px;text-decoration:none;background:white;font-size:15px;font-weight:600}
+.api-index a:hover{background:var(--pale)}
+.envelope{display:block;width:100%;max-width:640px;margin:15px auto}
+#integration h3[id]{margin-top:48px;border-top:1px solid var(--border);padding-top:28px;font-size:clamp(20px,2vw,25px)}
+@media(max-width:670px){
+.api-index{grid-template-columns:1fr}
+#recipes{display:grid;grid-template-columns:1fr 1fr}
+#recipes button{padding:8px 3px;font-size:13px}
+.recipe pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:13px 11px;font-size:12px}
+.recipe .codehead{font-size:12px}
+}
+@media print{
+#recipes{display:none}
+.recipe[hidden]{display:block}
+.recipe{break-inside:avoid}
+}
 @media(max-width:1100px){
 aside{width:206px;padding-right:14px}nav a{gap:8px;font-size:13px;padding:8px}
 .grid{grid-template-columns:84px repeat(16,minmax(0,1fr));gap:4px}.track svg{width:21px}.console{padding:20px}
@@ -168,7 +189,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
 <body>
 <header>
 <div class="top">
-  <a class="logo" href="#intro">
+  <a class="logo" href="#dx">
     <svg width="33" height="33" viewBox="0 0 34 34" aria-hidden="true">
       <rect width="34" height="34" rx="9" fill="#115e52"/>
       <path d="M7 15v5m5-11v16m5-11v7m5-13v18m5-13v6" stroke="#a9f0d4" stroke-width="2.8" stroke-linecap="round"/>
@@ -184,7 +205,8 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
 <aside id="toc">
 <nav aria-label="資料の目次">
   <b>GETTING STARTED</b>
-  <a href="#intro" aria-current="location"><span>01</span>1 小節を試す</a>
+  <a href="#dx" aria-current="location"><span>00</span>最初に書くコード</a>
+  <a href="#intro"><span>01</span>1 小節を試す</a>
   <a href="#flow"><span>02</span>発音までの流れ</a>
   <a href="#patterns"><span>03</span>パターンの書き方</a>
   <b>ENGINE DESIGN</b>
@@ -192,16 +214,82 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#timing"><span>05</span>時間と発音位置</a>
   <a href="#playback"><span>06</span>速度・音程・逆再生</a>
   <a href="#integration"><span>07</span>Rust API と組み込み</a>
+  <a href="#tones" class="sub"><span>→</span>音とタイミング</a>
+  <a href="#automation" class="sub"><span>→</span>オートメーション</a>
+  <a href="#traits" class="sub"><span>→</span>独自の型と trait</a>
   <b>HANDS-ON</b>
   <a href="#example"><span>08</span>動かせる Rust コード</a>
   <a href="#testing"><span>09</span>検証と設計課題</a>
 </nav>
 </aside>
 <main>
-<section id="intro">
-  <div class="kicker">01 &nbsp; / &nbsp; RUST LIBRARY <span class="tag">設計草案</span></div>
+<section id="dx">
+  <div class="kicker">00 &nbsp; / &nbsp; DEVELOPER EXPERIENCE <span class="tag">未実装の API 案</span></div>
   <h1>音声シーケンサーの設計</h1>
-  <p class="lead">手元の波形を、好きなタイミングで鳴らす。まずはドラムの 1 小節を編集して、短いパターンがどのように音声データになるのかを追ってみましょう。</p>
+  <p class="lead">手元の波形と、鳴らしたいリズムを書く。毎回違う音にしたくなったら、リズムはそのままに、音の選び方だけを差し替えます。</p>
+  <div class="switches" id="recipes" role="group" aria-label="利用コードの例を切り替える">
+    <button aria-pressed="true" aria-controls="basic">まず 1 音</button>
+    <button aria-pressed="false" aria-controls="cycle">交互に鳴らす</button>
+    <button aria-pressed="false" aria-controls="shape">音を滑らかに変える</button>
+    <button aria-pressed="false" aria-controls="notify">アプリに通知する</button>
+  </div>
+  <div class="recipe" id="basic">
+    <div class="snippet"><div class="codehead"><span>Rust 案 · 1 小節を PCM にする</span><button data-copy="basicCode">コピー</button></div>
+<pre><code id="basicCode">use sequencer::prelude::*;
+
+let kick = Sample::mono(kick_pcm, 48_000)?;
+let mut song = Sequencer::new(48_000, 120.0)?;
+song.track(kick, "x... .... x... ....")?;
+
+let pcm = song.render_bars(1)?;</code></pre></div>
+    <p><strong>0 秒と 1 秒でキックが鳴ります。</strong> 入力の <code>kick_pcm</code> はモノラルの <code>Vec&lt;f32&gt;</code>。出力は 2 秒分、96,000 個の <code>f32</code> です。最初の 48,000 Hz は素材のレート、次の 48,000 Hz は出力のレートです。</p>
+  </div>
+  <div class="recipe" id="cycle">
+    <div class="snippet"><div class="codehead"><span>Rust 案 · 同じ譜面で強打と弱打を交互に</span><button data-copy="cycleCode">コピー</button></div>
+<pre><code id="cycleCode">use sequencer::prelude::*;
+
+let hard = Sample::mono(hard_pcm, 48_000)?;
+let soft = Sample::mono(soft_pcm, 48_000)?;
+let kick = RoundRobin::new([hard, soft])?;
+let mut song = Sequencer::new(48_000, 120.0)?;
+song.track(kick, "x... .... x... ....")?;
+
+let pcm = song.render_bars(2)?;</code></pre></div>
+    <p><strong>強 → 弱 → 強 → 弱。</strong> 休みでは順番が進みません。複数の波形を束ねた <code>RoundRobin</code> も、一つの波形と同じ場所に渡せます。<a href="#tones">ランダムや状態切り替えも見る</a></p>
+  </div>
+  <div class="recipe" id="shape">
+    <div class="snippet"><div class="codehead"><span>Rust 案 · 発音のたびに同じ変化を付ける</span><button data-copy="shapeCode">コピー</button></div>
+<pre><code id="shapeCode">use sequencer::prelude::*;
+
+let kick = Sample::mono(kick_pcm, 48_000)?
+    .fade_in(ms(2)).fade_out(ms(8))
+    .speed(Ramp::linear(1.0, 0.75, ms(100)))?;
+let mut song = Sequencer::new(48_000, 120.0)?;
+song.track(kick, "x... .... x... ....")?;
+
+let pcm = song.render_bars(1)?;</code></pre></div>
+    <p><strong>100 ms かけて等速から 0.75 倍速へ。</strong> 再生速度とともに音程も下がります。次のキックはまた等速から始まります。<a href="#automation">音程だけを変える場合を見る</a></p>
+  </div>
+  <div class="recipe" id="notify">
+    <div class="snippet"><div class="codehead"><span>Rust 案 · 音に合わせて画面を光らせる</span><button data-copy="notifyCode">コピー</button></div>
+<pre><code id="notifyCode">use sequencer::prelude::*;
+
+let kick = Sample::mono(kick_pcm, 48_000)?;
+let mut song = Sequencer::new(48_000, 120.0)?;
+let pattern = "x... .... x... ....";
+song.track(kick, pattern)?;
+song.track(Event::new("flash"), pattern)?;
+
+let (mut control, mut engine) = song.prepare(32)?;</code></pre></div>
+    <p><strong>同じ時刻に発音と通知を予約します。</strong> 準備しただけでは音も通知も発生しません。アプリが再生を開始し、出力を進めると通知を取り出せます。<a href="#runtime">再生開始から関数呼び出しまでを見る</a></p>
+  </div>
+  <p class="note">各例は独立した利用イメージです。ここでは 4/4 拍子・モノラル出力を既定とし、<code>?</code> を使える関数内を想定しています。実際にコンパイルできる教材は<a href="#example">第 8 章</a>です。</p>
+  <div class="row noprint"><a class="button primary" href="#integration">API の設計を読む ↓</a><a class="button" href="#intro">1 小節を試聴</a><a class="button" href="#traits">独自の型を作る</a></div>
+</section>
+<section id="intro">
+  <span class="chapter">01 &nbsp; / &nbsp; STEP SEQUENCER</span>
+  <h2>1 小節を試す</h2>
+  <p class="lead">手元の波形を、好きなタイミングで鳴らす。ドラムの 1 小節を編集して、短いパターンがどのように音声データになるのかを追ってみましょう。</p>
   <noscript>試聴と編集には JavaScript が必要です。本文と第 8 章の初期設定のコードはそのまま読めます。</noscript>
   <figure>
     <div class="console">
@@ -229,7 +317,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <h3>この資料で扱う範囲</h3>
   <p>目標は、開発者が自分のアプリに組み込める Rust ライブラリです。音源は PCM（各時点の振幅を数値として並べたデータ）です。専用の DAW 画面や MIDI の再生は当面の対象に含めません。</p>
   <div class="pair">
-    <div><h4>今、試せること</h4><p>上の試聴はブラウザ内の JavaScript で合成します。<a href="#example">第 8 章</a>の独立した Rust サンプルは同じ設定で WAV を保存します。どちらも外部音源は不要です。</p></div>
+    <div><h4>今、試せること</h4><p>この章の試聴はブラウザ内の JavaScript で合成します。<a href="#example">第 8 章</a>の独立した Rust サンプルは同じ設定で WAV を保存します。どちらも外部音源は不要です。</p></div>
     <div><h4>これから設計すること</h4><p>ライブラリ本体の公開 API、WAV 読み込み、分割処理、再生中の変更や音程処理は設計案です。各章の例は、明記したものを除き初期パターンを基準にします。</p></div>
   </div>
 </section>
@@ -275,7 +363,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
 <section id="patterns">
   <span class="chapter">03 &nbsp; / &nbsp; PATTERNS</span>
   <h2>同じリズムを文字列と配列で書く</h2>
-  <p>1 行が 1 トラックです。文字列はリズムの形を目で追いたいとき、配列はコードから位置を計算したいときに使えます。下の表示は<a href="#intro">最初のグリッド</a>と連動します。</p>
+  <p>1 行が 1 トラックです。文字列はリズムの形を目で追いたいとき、配列はコードから位置を計算したいときに使えます。下の表示は<a href="#intro">第 1 章のグリッド</a>と連動します。</p>
   <figure>
     <div class="switches" role="group" aria-label="パターンの表示方法">
       <button id="asString" aria-pressed="true">文字列</button>
@@ -299,15 +387,14 @@ let hat   = "x.x. x.x. x.x. x.x.";</code></pre>
     </tbody>
   </table></div>
   <h3>トラックに持たせる情報</h3>
-  <p>最初は「1 トラックに一つの音」で十分です。素材、分割数、発音位置を組にしておけば、音を差し替えてもリズムは維持できます。次の例では、入力を検証した後の形を表します。</p>
+  <p>ここでは固定グリッドのデータだけを取り出して考えます。音の選び方は別に渡すので、音を差し替えてもリズムを維持できます。<a href="#integration">第 7 章</a>で、このグリッドと Tone を結び付けます。</p>
   <div class="snippet"><div class="codehead"><span>Rust · データ構造案</span></div>
-<pre><code>struct Track {
-    sample_id: usize,  // 登録した波形への参照
+<pre><code>struct Grid {
     steps: usize,      // 1 小節の分割数
     hits: Vec&lt;usize&gt;,  // 昇順・重複なし
 }
 
-let kick = Track { sample_id: 0, steps: 16, hits: vec![0, 8] };
+let kick = Grid { steps: 16, hits: vec![0, 8] };
 let hat: Vec&lt;usize&gt; = (0..16).step_by(2).collect();</code></pre></div>
   <p>配列を受け取る API では、範囲外の位置や重複を入力時に検出する案です。たとえば <code>[0, 16]</code> の 16 は次の小節の先頭です。黙って 0 に戻すと二重に発音しかねません。空の配列は、意図した無音のトラックとして扱えます。</p>
   <div class="callout"><strong>拡張するなら</strong><br>1 行で複数のスライスを演奏するときは、各発音を <code>(位置, 素材 ID, 音量)</code> で記述する方法があります。単純な文字列から始めた利用者も同じ再生処理を使えるよう、両方を内部の発音イベントへ変換します。</div>
@@ -451,38 +538,340 @@ assert_eq!(read_mono(&amp;[0.0, 1.0], 0.25), Some(0.25));</code></pre></div>
 </section>
 <section id="integration">
   <span class="chapter">07 &nbsp; / &nbsp; RUST API</span>
-  <h2>アプリケーションに組み込む</h2>
-  <div class="callout warn"><strong>この章は未実装の API 案です。</strong> 型名やメソッド名は説明用です。すぐに実行できるコードは<a href="#example">第 8 章</a>にあります。</div>
-  <h3>利用者が書くコードのイメージ</h3>
-  <div class="snippet"><div class="codehead"><span>設計案 · 事前準備と再生</span></div>
-<pre><code>// 初期化時に、アプリが持っている波形を登録
-let mut seq = Sequencer::new(48_000, Meter::new(4, 4)?, 120.0)?;
-let kick = seq.add_sample(Sample::mono(kick_pcm, 48_000)?)?;
-let hat  = seq.add_sample(Sample::mono(hat_pcm, 48_000)?)?;
-
-// 記法を選び、分割数と発音位置を検証
-seq.track(kick, Pattern::parse(16, "x... .... x... ....")?)?;
-seq.track(hat, Pattern::at(16, &amp;[0, 2, 4, 6, 8, 10, 12, 14])?)?;
-
-// 必要なメモリを確保してから、制御と描画を分離
-let (mut control, mut engine) = seq.prepare(32)?;
-control.start()?;
-control.set_tempo(90.0, Apply::NextBar)?;
-
-// アプリが音声出力のたびに呼ぶ。out はモノラルの &amp;mut [f32]
-audio_output.on_buffer(move |out| engine.render(out));</code></pre></div>
-  <p><code>kick_pcm</code> と <code>hat_pcm</code> はアプリ側が用意する波形、<code>audio_output</code> はアプリ側の出力先です。<code>prepare(32)</code> は同時に 32 音まで扱うという例です。出力機器や GUI を本体で固定しなければ、オフラインのファイル生成にも同じ処理を使えます。</p>
+  <h2>開発者が書くコードから設計する</h2>
+  <p>最初に覚えるのは <code>song.track(何を, いつ)?</code> です。まずは波形と文字列を渡します。演奏に個性を出したいときだけ、片方ずつ専用の型に差し替えます。</p>
+  <div class="callout warn"><strong>設計レビュー用の草案です。</strong> 以下は採用したい機能と、その書き方の提案です。クレート名、型名、既定値、境界での動作は試作で検証します。コード例は個別の抜粋で、同名の変数は各例で用意したものとします。</div>
+  <div class="api-index">
+    <a href="#input">7.1　PCM と WAV の入力</a>
+    <a href="#tones">7.2　発音ごとの音選び</a>
+    <a href="#sequences">7.3　タイミングと入れ子</a>
+    <a href="#automation">7.4　音の変化と BPM</a>
+    <a href="#traits">7.5　最小の trait と拡張</a>
+    <a href="#runtime">7.6　アプリへの組み込み</a>
+  </div>
+  <h3>なぜこの分け方にするのか</h3>
+  <p>たとえば、スネアを「毎回違う音にする」と「毎回違う時刻に鳴らす」は独立した操作です。両方を一つの専用型にまとめてしまうと、音の選び方と時刻の組み合わせごとに型が増えます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 同じスネアで片方ずつ差し替える</span><button data-copy="api1">コピー</button></div>
+<pre><code id="api1">song.track(snare, ".... x... .... x...")?;  // 一つの音を固定の位置に
+song.track(random_snare, fixed_grid)?;     // 音だけランダム
+song.track(fixed_snare, random_times)?;    // 時刻だけランダム
+song.track(random_tone, random_grid)?;     // 両方をランダムに</code></pre></div>
+  <p class="note">各行は選択肢です。四つのトラックを追加する必要はありません。</p>
   <div class="tbl"><table>
-    <thead><tr><th>概念</th><th>持つ情報</th><th>担当する処理</th></tr></thead>
+    <thead><tr><th>名前</th><th>引き受けること</th><th>最も簡単な使い方</th></tr></thead>
     <tbody>
-      <tr><td>Sample / Clip</td><td>PCM、レート、チャンネル、区間</td><td>波形の共有と範囲の検証</td></tr>
-      <tr><td>Pattern / Track</td><td>分割数、発音位置、素材 ID</td><td>記法の解釈と音の割り当て</td></tr>
-      <tr><td>Transport</td><td>拍子、テンポ、進行方向、現在位置</td><td>次の発音フレームを決定</td></tr>
-      <tr><td>Voice</td><td>参照区間、読み取り位置、増分、音量</td><td>発音した一つの音を継続</td></tr>
-      <tr><td>Engine</td><td>時計とボイスの集合</td><td>各ボイスを加算してバッファへ出力</td></tr>
+      <tr><td>Sample</td><td>変更しない PCM と素材のレート・チャンネルを保持する。</td><td>数値の配列から作る。</td></tr>
+      <tr><td>Tone</td><td>1 回の合図に応じて、音の開始やアプリへの通知を指示する。</td><td>Sample をそのまま渡す。</td></tr>
+      <tr><td>Sequence</td><td>指定された時間範囲に入る合図を、時刻と強さ付きで出す。</td><td>1 小節分の文字列を渡す。</td></tr>
+      <tr><td>Track</td><td>一つの Tone と Sequence を結び、音量などの制御先になる。</td><td>track が返す ID は制御するときだけ保持する。</td></tr>
+      <tr><td>Transport</td><td>現在位置、拍子、BPM、進行方向を共有する。</td><td>曲の生成時に BPM を指定する。</td></tr>
+      <tr><td>Automation</td><td>経過時間または拍位置からパラメーター値を求める。</td><td>必要な値だけ定数からランプに替える。</td></tr>
+      <tr><td>Voice</td><td>発音後の読み取り位置、フェード、個別の変化を保持する。</td><td>通常はエンジンに任せる。</td></tr>
     </tbody>
   </table></div>
-  <h3>読み込みは個別に選べるようにする</h3>
+  <p><strong>Tone は「1 回呼べるもの」、Voice は「今鳴っている一つの音」です。</strong> 同じ Tone を連打すれば複数の Voice が重なります。イベントだけを出す Tone なら、Voice は一つも増えません。</p>
+
+  <h3 id="input">7.1　どのデコーダーからでも波形を渡せる</h3>
+  <p>共通の入力は <code>Vec&lt;f32&gt;</code> とレートです。複数チャンネルのときだけ、値がどのように並んでいるかを指定します。インターリーブは左右が交互に並ぶ形式、プレーナーは左右が別々の配列に入る形式です。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 同じ素材を異なる入り口から渡す</span><button data-copy="api2">コピー</button></div>
+<pre><code id="api2">// 1 チャンネル。レートは素材そのものの値
+let kick = Sample::mono(mono_pcm, 44_100)?;
+
+// L0, R0, L1, R1, ... の順。末尾の 2 はチャンネル数
+let kit = Sample::interleaved(stereo_pcm, 48_000, 2)?;
+
+// 左右が別々の配列なら、並べ替えをライブラリに任せる
+let room = Sample::planar(vec![left, right], 48_000)?;
+
+// wav 機能を選んだ場合のみ。戻り値は同じ Sample
+let hat = Sample::from_wav("hat.wav")?;</code></pre></div>
+  <p>音量の目安は −1.0 から 1.0。無音は 0.0 です。レート 0、空の素材、非有限値、チャンネル数で割り切れない配列、長さの違う左右は生成時にエラーにします。初期案の対象はモノラルとステレオです。出力とレートが違えば読み取り増分で合わせます。</p>
+  <p>配列は所有権を渡し、再利用は <code>Sample::clone</code> で読み取り専用のデータを共有します。区間はフレーム単位で指定します。WAV の読み込み、自動分割、音声デバイスへの接続は、いずれも素材を鳴らす前提条件にしません。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 2 秒・48 kHz の録音を、コピーせずに切り出す</span><button data-copy="api3">コピー</button></div>
+<pre><code id="api3">let middle = kit.clip(14_400..57_600)?;
+let hit = middle.reverse().fade_in(ms(2)).fade_out(ms(6));
+song.track(hit, Grid::at(16, [0, 8])?)?;</code></pre></div>
+  <p>この例の位置は<a href="#samples">第 4 章の B 区間</a>と同じです。抽出した区間だけを逆向きに読みます。単に開始・終了位置を指定する操作は最小構成に含め、ランダムな分割点の探索を追加機能にします。</p>
+  <h4>譜面を用意せず、単音だけを再生する</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 一音だけを出力バッファへ</span><button data-copy="soloCode">コピー</button></div>
+<pre><code id="soloCode">let sample = Sample::mono(pcm, 48_000)?;
+let sound = sample.fade_in(ms(2)).fade_out(ms(8));
+let mut player = sound.player(48_000)?;
+player.start();
+
+// ホストの音声コールバック内で、必要な分だけ出力する
+audio_output.on_buffer(move |out: &amp;mut [f32]| player.render(out));</code></pre></div>
+  <p>クリック音の有無を調べるだけなら、小節や BPM を決める必要はありません。単音プレーヤーとシーケンサー内の Voice で同じ読み取り処理を共有する案です。再生が終わったら、残りの出力はゼロで埋めます。</p>
+  <h4>既存の Rust ライブラリとの接点</h4>
+  <div class="tbl"><table>
+    <thead><tr><th>確認した API</th><th>データの取り出し方</th></tr></thead>
+    <tbody>
+      <tr><td><a href="https://docs.rs/hound/3.5.1/hound/struct.WavReader.html#method.samples">Hound 3.5.1</a></td><td><code>spec()</code> からレートとチャンネル数を読み、<code>samples()</code> の交互配置された値を収集します。整数形式ではビット深度に合わせて正規化します。</td></tr>
+      <tr><td><a href="https://docs.rs/symphonia-core/0.5.5/symphonia_core/audio/struct.SampleBuffer.html#method.copy_interleaved_ref">Symphonia Core 0.5.5</a></td><td>デコードしたブロックを <code>SampleBuffer&lt;f32&gt;</code> の <code>copy_interleaved_ref</code> で変換し、<code>samples()</code> の有効部分を順に追加します。途中のフォーマット変更は別途扱います。</td></tr>
+    </tbody>
+  </table></div>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · Hound で符号付き 16 ビット PCM の WAV を読む例</span><button data-copy="api4">コピー</button></div>
+<pre><code id="api4">let mut reader = hound::WavReader::open("kick.wav")?;
+let spec = reader.spec();
+if spec.sample_format != hound::SampleFormat::Int || spec.bits_per_sample != 16 {
+    return Err("expected 16-bit integer PCM".into());
+}
+let pcm = reader.samples::&lt;i16&gt;()
+    .map(|v| v.map(|x| f32::from(x) / 32768.0))
+    .collect::&lt;Result&lt;Vec&lt;_&gt;, _&gt;&gt;()?;
+
+// ここから先だけが今回のライブラリの API 案
+let kick = Sample::interleaved(pcm, spec.sample_rate, spec.channels)?;</code></pre></div>
+  <p class="note">Hound の例はエラーを <code>Box&lt;dyn std::error::Error&gt;</code> で返す関数内の想定です。どちらのデコーダーも公開 API の必須型にはしません。</p>
+
+  <h3 id="tones">7.2　発音するたびに音を選ぶ</h3>
+  <p>1 回の合図で 1 回選びます。休みや確率判定で見送った位置では、選択の順番を進めません。以下の配列の各要素は、事前に用意した音です。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 順番の循環・指定順の反復・毎回の抽選</span><button data-copy="api5">コピー</button></div>
+<pre><code id="api5">let cycle = RoundRobin::new([a, b, c, d])?;
+let order = RoundRobin::new([s0, s4, s2, s1])?;
+let random = RandomTone::new([v0, v1, v2, v3, v4])?.seed(42);
+
+song.track(cycle, "x... x... x... x...")?;</code></pre></div>
+  <div class="tbl"><table>
+    <thead><tr><th>選び方</th><th>発音 1〜4 回目</th><th>発音 5〜8 回目</th></tr></thead>
+    <tbody>
+      <tr><td>登録順</td><td>0 → 1 → 2 → 3</td><td>0 → 1 → 2 → 3</td></tr>
+      <tr><td>指定した順番</td><td>0 → 4 → 2 → 1</td><td>0 → 4 → 2 → 1</td></tr>
+      <tr><td>毎回の抽選例</td><td>0 → 4 → 2 → 1</td><td>3 → 3 → 0 → 4</td></tr>
+    </tbody>
+  </table></div>
+  <p>指定順を繰り返す場合は、その順で登録すれば十分です。毎回の抽選では同じ音が続くこともあります。表は違いを示す例で、シード 42 の出力を規定するものではありません。どちらの型も空の候補リストを受け付けません。</p>
+  <h4>アプリの状態で切り替える</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · enum を使って閉じた音と開いた音を選ぶ</span><button data-copy="api6">コピー</button></div>
+<pre><code id="api6">#[derive(Clone, Copy, PartialEq, Eq)]
+enum Hat { Closed, Open }
+
+let (pedal, state) = song.state(Hat::Closed);
+let hat = Switch::new(state, closed)  // 既定の音
+    .when(Hat::Open, open);
+song.track(hat, "x.x. x.x. x.x. x.x.")?;
+
+// 制御側から状態を送る
+pedal.set(Hat::Open)?;</code></pre></div>
+  <p>状態を変えた後の次の発音から音を切り替えます。すでに鳴った音は保持します。閉じる瞬間に開いた音の余韻を止めたい場合は、二つの音に同じチョークグループを付けます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · チョークグループで直前の音を短く消す</span><button data-copy="api7">コピー</button></div>
+<pre><code id="api7">let hats = ChokeGroup::new().release(ms(4));
+let open = open_sample.choke(&amp;hats);
+let closed = closed_sample.choke(&amp;hats);</code></pre></div>
+  <p>上の二つを Switch の候補として使えば、発音時に同じグループの直前のボイスを 4 ms で消せます。別トラックに配置した場合も同じグループを共有できます。状態の更新だけで音を止める機能は、別の制御として扱います。</p>
+
+  <h3 id="sequences">7.3　いつ鳴らすかを選ぶ</h3>
+  <p>まず提供したいのは BPM と小節分割で書く <code>Grid</code> です。タイミングを作る規則が変わっても、音の側を修正せずに使えることを重視します。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 1 小節の譜面・秒指定・外部からの合図</span><button data-copy="api8">コピー</button></div>
+<pre><code id="api8">song.track(kick, "x... .... x... ....")?;
+song.track(snare, Grid::at(16, [4, 12])?)?;
+song.track(hat, Grid::at(12, [0, 3, 6, 9])?)?;
+
+let times = Timeline::at([ms(0), ms(350), ms(900)])?;
+song.track(chime, times)?;
+
+let (button, triggers) = song.trigger_input();
+song.track(click, triggers)?;
+button.fire()?;   // アプリ側で条件を満たしたときに呼ぶ</code></pre></div>
+  <p>文字列では空白を除いた長さから分割数を推定します。意図した長さを検査する場合は <code>Grid::parse(16, text)?</code> を使います。入力を受け取る時点で誤字や範囲外の位置を報告し、再生中には解析しません。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>時計</th><th>120 BPM で開始</th><th>テンポを半分にしたら</th></tr></thead>
+    <tbody>
+      <tr><td>拍に同期</td><td>4/4 の 1 小節が 2 秒。毎小節繰り返す。</td><td>以後の発音間隔が伸びる。1 小節は 4 秒。</td></tr>
+      <tr><td>経過秒</td><td>曲頭から 0、350、900 ms に 1 回ずつ発音。</td><td>秒指定の時刻は維持。繰り返しは明示した場合だけ。</td></tr>
+      <tr><td>外部入力</td><td>ボタンやゲームの状態変化から合図を送る。</td><td>指定なしなら次に処理できるフレームで発音。拍への吸着は別途指定。</td></tr>
+    </tbody>
+  </table></div>
+  <h4>ランダムな時刻にランダムな音を鳴らす</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 何を選ぶかと、いつ選ぶかに別のシードを持たせる</span><button data-copy="api9">コピー</button></div>
+<pre><code id="api9">let tone = RandomTone::new([a, b, c])?.seed(42);
+let times = RandomInterval::between(ms(100), ms(600))?.seed(7);
+song.track(tone, times)?;</code></pre></div>
+  <p>時刻は 100〜600 ms の間隔から抽選し、合図のたびに三つの音から選びます。音だけ差し替えても時刻の乱数列を消費しません。描画ブロックの大きさで結果が変わらないよう、抽選は発音候補ごとに 1 回行います。</p>
+  <h4>確率・強弱・ゆらぎを加える</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · スネアの弱い装飾音をときどき加える</span><button data-copy="api10">コピー</button></div>
+<pre><code id="api10">let ghost = Grid::at(16, [3, 7, 11, 15])?
+    .probability(0.30)?
+    .velocity(0.35)?
+    .humanize(ms(5), 0.04)?
+    .seed(123);
+song.track(soft_snare, ghost)?;</code></pre></div>
+  <p>各候補の発音確率は 30％、強さは 0.35 が基準です。発音する場合に限り、時刻を ±5 ms、強さを ±0.04 の範囲で揺らす案です。強さは 0〜1 に収めます。早める場合は事前に次の候補を計算し、出力済みのフレームに戻らないようにします。完全に同じ演奏を残すには、シードに加えてアルゴリズムの版か確定したイベント列も保存します。</p>
+  <h4>小さなリズムを入れ子にする</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 1 拍目と 3 拍目のそれぞれを三連符にする</span><button data-copy="api11">コピー</button></div>
+<pre><code id="api11">let parent = Grid::at(4, [0, 2])?;
+let child = Grid::at(3, [0, 1, 2])?;
+song.track(hat, parent.subdivide(child)?)?;</code></pre></div>
+  <p>子の 1 周を親の 1 ステップに収めます。120 BPM なら親の幅は 500 ms。子の発音は約 0、167、333 ms と 1,000、1,167、1,333 ms です。次に親が鳴るまでの空白は引き伸ばしません。子が時間幅を持たない外部入力の場合は、入れ子にする前に期間を指定します。</p>
+  <p>間隔を少しずつ縮めたいときは <code>Interval::ramp(ms(500), ms(100), beats(8))?</code> のような Sequence が候補です。変わるのはこのトラックの密度だけで、ほかのトラックの BPM は保たれます。</p>
+
+  <h3 id="automation">7.4　音の変化を短く書く</h3>
+  <p>変化を指定する前に、どの時計で進むかを選びます。一音の変化は発音のたびに 0 から始まります。トラックの変化は音が鳴っていない間も進みます。曲のテンポは全トラックが共有します。</p>
+  <h4>一音を整える</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 同じ波形に、必要な加工だけを付ける</span><button data-copy="api12">コピー</button></div>
+<pre><code id="api12">let dry = Sample::mono(pcm, 48_000)?;
+let soft = dry.clone().fade_in(ms(3)).fade_out(ms(12));
+let fast = dry.clone().speed(1.25)?;
+let up = dry.clone().pitch_semitones(3.0)?;
+let bend = dry.pitch_semitones(Ramp::linear(0.0, 7.0, ms(250)))?;</code></pre></div>
+  <p><code>speed</code> は再生ヘッドの進む倍率です。1.25 倍なら元の 1 秒が 0.8 秒になり、音程も上がります。<code>pitch_semitones</code> は長さを保った移調を要求します。高負荷になり得るため追加の DSP 機能とし、未対応なら準備時までに明示的にエラーを返します。BPM に応じた単音の自動伸縮は保留です。</p>
+  <figure class="sheet">
+    <div class="fig">VOICE &nbsp; / &nbsp; FADE IN · HOLD · FADE OUT</div>
+    <svg class="envelope" role="img" aria-label="長さ 30 ミリ秒の音にフェードイン 3 ミリ秒、フェードアウト 12 ミリ秒をかける例" viewBox="0 0 600 155">
+      <path d="M30 109L84 28H354L570 109Z" fill="#e1f3eb"/>
+      <path d="M30 28H570M30 109H570M84 28V109M354 28V109" fill="none" stroke="#a4bdb4" stroke-dasharray="5 4"/>
+      <path d="M30 109L84 28H354L570 109" stroke="#086656" fill="none" stroke-width="4" stroke-linejoin="round"/>
+      <g fill="#233938" font-size="17" text-anchor="middle"><text x="30" y="137">0</text><text x="84" y="137">3</text><text x="354" y="137">18</text><text x="552" y="137">30 ms</text><text x="215" y="76">音量を維持</text><text x="14" y="33">1</text><text x="14" y="113">0</text></g>
+    </svg>
+    <figcaption>30 ms の音なら最初の 3 ms で音量を上げ、18 ms から末尾の 12 ms で下げます。縦軸は波形に掛けるゲインです。3 ms は 48 kHz で 144 フレームに相当します。</figcaption>
+  </figure>
+  <p>開始・停止時に振幅が急変して出る「プチッ」という音を減らすための指定です。既定は波形をそのまま使い、必要なときにフェードを足します。指定時間の合計が音より長い場合は比率を保って両方を短くする案です。逆再生でも聴こえる順に適用します。</p>
+  <h4>トラック全体を動かす</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · オートメーショントラックと操作中のランプ</span><button data-copy="api13">コピー</button></div>
+<pre><code id="api13">let drums = song.track(kit, "x... x... x... x...")?;
+let gain = Curve::linear([
+    (beats(0), 0.2),
+    (beats(4), 1.0),
+    (beats(8), 0.6),
+])?;
+song.automate(drums.gain(), gain)?;
+
+let (mut control, mut engine) = song.prepare(32)?;
+control.start()?;
+// アプリの操作で、鳴っている音も含め 200 ms かけて半速に
+control.ramp(drums.speed(), 0.5, ms(200))?;</code></pre></div>
+  <p><code>song.automate</code> は音を持たない制御専用のトラックを登録します。上のゲインは曲頭で 0.2、2 拍後に 0.6、4 拍後に 1.0 です。<code>ramp</code> は操作時点の値から指定時間をかけて移動します。途中で次の操作が届いたときも、その時点の値から滑らかに再開します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>指定</th><th>起点</th><th>向いている操作</th></tr></thead>
+    <tbody>
+      <tr><td>フェード</td><td>一音の先頭・末尾</td><td>波形の切れ目をなだらかにする。</td></tr>
+      <tr><td>ランプ</td><td>発音時または変更時</td><td>今の値から指定値へ一定時間で移る。</td></tr>
+      <tr><td>スムージング</td><td>目標値が変わるたび</td><td>つまみの細かい操作を追従させ、急な段差を抑える。</td></tr>
+      <tr><td>カーブ</td><td>曲頭または発音時</td><td>複数の通過点を指定して同じ動きを再現する。</td></tr>
+    </tbody>
+  </table></div>
+  <p>連続入力には <code>control.smooth(drums.gain(), ms(10))?</code> のような指定を検討します。指数平滑なら 10 ms は時定数で、1 時定数後に差の約 63％が埋まります。正確に 10 ms 後に着地したいなら線形ランプが適しています。自動制御と手動操作が同じ値を同時に動かす場合の優先順位は、試作前に決める課題です。</p>
+  <h4>シーケンスの途中で BPM を変える</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 譜面に書く変更と、演奏中に受け取る変更</span><button data-copy="api14">コピー</button></div>
+<pre><code id="api14">// 曲頭から 1 拍後に、120 から 60 BPM へ切り替える
+song.tempo_at(beats(1), 60.0)?;
+
+// 以下は別案。演奏中の UI から次の小節で変更
+control.set_tempo(90.0, Apply::NextBar)?;
+
+// または、現在の BPM から 2 秒かけて滑らかに変更
+control.ramp_tempo(140.0, ms(2_000))?;</code></pre></div>
+  <p>最初の例は<a href="#timing">第 5 章の 3.5 秒になる小節</a>に対応します。残りの二つは別々の操作例です。滑らかに変える場合は経過秒に対して BPM を補間し、その時点の <code>BPM / 60</code> を時間にわたって積み上げて拍位置を求めます。120 から 140 BPM へ 2 秒で線形に変えると、平均 130 BPM なので約 4.333 拍進みます。</p>
+  <div class="callout"><strong>変化を掛ける場所を選べるようにする。</strong> キックだけを重くしたいときは一音の速度、あるパートだけを薄くしたいときはトラックのゲイン、曲全体を加速したいときは Transport のテンポを操作します。</div>
+
+  <h3 id="traits">7.5　独自の型に求めることを最小にする</h3>
+  <p>アプリ側の独自型に求める必須メソッドは、それぞれ一つに絞る案です。波形をデコードする機能、BPM の保持、音量の変更、乱数の管理をすべての型に要求すると、通知を一つ出すための実装が大きくなってしまいます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 拡張のための最小インターフェース案</span><button data-copy="api15">コピー</button></div>
+<pre><code id="api15">pub trait Tone {
+    fn trigger(&amp;mut self, hit: Hit, out: &amp;mut Actions&lt;'_&gt;);
+}
+
+pub trait Sequence {
+    fn schedule(&amp;mut self, window: Window&lt;'_&gt;, out: &amp;mut Hits&lt;'_&gt;);
+}
+
+pub trait Automation {
+    fn value(&amp;self, time: Position) -&gt; f32;
+}</code></pre></div>
+  <ul>
+    <li><code>Hit</code> は出力フレーム位置とベロシティを持つ合図です。<code>Actions</code> は波形の発音要求や通知を受け取ります。合図一つで複数の音を重ねることもできます。</li>
+    <li><code>Window</code> は今回処理する開始位置・終端と、拍と出力フレームの対応を提供します。<code>Hits</code> は区間内の合図を受け取ります。どの音を使うかは Track が結び付けます。</li>
+    <li><code>Position</code> は適用先を起点にした経過秒と経過拍を提供します。単音に使う場合は発音ごとに原点をリセットします。一定値も同じ場所に渡せる設計にします。</li>
+  </ul>
+  <p>値を同じ場所に渡すため、<code>Sample</code> は <code>Tone</code> として扱い、文字列はトラック登録時に <code>Grid</code> に変換します。型が異なる複数のトラックを格納するための処理はライブラリ内部に閉じ込め、通常の呼び出しで利用者に <code>Box&lt;dyn Tone&gt;</code> を要求しません。</p>
+  <h4>例 A　3 回ごとに別の音を鳴らす</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 自分のルールで二つの Tone を組み合わせる</span><button data-copy="api16">コピー</button></div>
+<pre><code id="api16">struct EveryThird&lt;A, B&gt; {
+    normal: A,
+    accent: B,
+    count: u8,
+}
+
+impl&lt;A: Tone, B: Tone&gt; Tone for EveryThird&lt;A, B&gt; {
+    fn trigger(&amp;mut self, hit: Hit, out: &amp;mut Actions&lt;'_&gt;) {
+        self.count = (self.count + 1) % 3;
+        if self.count == 0 {
+            self.accent.trigger(hit, out);
+        } else {
+            self.normal.trigger(hit, out);
+        }
+    }
+}
+
+let tone = EveryThird { normal: soft, accent: hard, count: 0 };
+song.track(tone, "x.x. x.x. x.x. x.x.")?;</code></pre></div>
+  <p>弱・弱・強と進み、9 回目は次の小節の先頭で強く鳴ります。順番は実際の発音数に基づきます。<code>normal</code> に RandomTone を入れれば、弱い音だけをランダムに変えられます。ここに波形の読み取りやミキシング処理を書く必要はありません。</p>
+  <h4>例 B　曲頭から決まった時刻で 1 回だけ鳴らす</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 独自の Sequence から絶対フレーム位置を渡す</span><button data-copy="api17">コピー</button></div>
+<pre><code id="api17">struct OnceAt(u64);
+
+impl Sequence for OnceAt {
+    fn schedule(&amp;mut self, window: Window&lt;'_&gt;, out: &amp;mut Hits&lt;'_&gt;) {
+        if window.frames().contains(&amp;self.0) {
+            out.at_frame(self.0, 1.0);
+        }
+    }
+}
+
+song.track(chime, OnceAt(24_000))?; // 48 kHz なら 0.5 秒</code></pre></div>
+  <p><code>window.frames()</code> は出力フレームの半開区間です。前の区間が <code>23_744..24_000</code> なら反応せず、続く <code>24_000..24_256</code> で 1 回だけ合図します。通算フレームを使うため小節の反復には連動しません。曲頭へ明示的に巻き戻せば再び対象になります。</p>
+  <h4>例 C　最初だけゆっくり加速する</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 同じ変化を別の波形にも再利用する</span><button data-copy="api18">コピー</button></div>
+<pre><code id="api18">struct EaseIn;
+
+impl Automation for EaseIn {
+    fn value(&amp;self, time: Position) -&gt; f32 {
+        let t = (time.seconds() / 0.2).clamp(0.0, 1.0) as f32;
+        0.5 + 0.5 * t * t
+    }
+}
+
+song.track(sample.speed(EaseIn)?, "x... .... x... ....")?;</code></pre></div>
+  <p>開始時 0.5 倍、100 ms 後 0.625 倍、200 ms 後 1 倍になります。変化の式だけを渡し、値の補間や波形の読み取りは再生側に任せます。</p>
+  <div class="callout"><strong>最小の契約を保つための判断</strong><br>状態を持つ型では、停止・再開、ループ、シークの扱いが問題になります。通常のループではカウンターを継続し、曲頭から完全にやり直す場合は初期状態から組み直す案です。任意位置へのシークで抽選結果まで復元したい場合は、別途、状態保存や再計算の仕組みが必要です。</div>
+
+  <h3 id="runtime">7.6　アプリ側で再生し、イベントを受け取る</h3>
+  <p>音声出力はホストアプリが所有します。デバイスのコールバックに出力先を渡す方法なら、画面の更新や外部関数の呼び出しを音声スレッドから切り離せます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · イベント通知と音を同時に予約する</span><button data-copy="api19">コピー</button></div>
+<pre><code id="api19">let mut song = Sequencer::new(48_000, 120.0)?;
+let pattern = "x... .... x... ....";
+song.track(kick, pattern)?;
+song.track(Event::new("flash"), pattern)?;
+
+let (mut control, mut engine) = song.prepare(32)?;
+audio_output.on_buffer(move |out: &amp;mut [f32]| engine.render(out));
+control.start()?;
+
+// アプリの更新ループで、届いた通知を取り出す
+while let Some(event) = control.next_event() {
+    if event.name() == "flash" {
+        ui.flash_at(event.frame());
+    }
+}</code></pre></div>
+  <p><code>audio_output</code> と <code>ui</code> は利用者のアプリが提供する部分です。<code>prepare(32)</code> の 32 は同時発音数の上限例です。更新ループでは毎回キューを確認します。音声バッファは実際に耳へ届くより先に生成されるため、厳密な映像同期には通知のフレーム番号とデバイスの出力遅延を使います。</p>
+  <ol class="flow">
+    <li><b>Sequence</b>位置 8 を検出<br>48,000 フレーム</li>
+    <li><b>Track → Tone</b>キックを開始<br>通知も予約</li>
+    <li><b>音声側</b>波形を加算<br>通知をキューへ</li>
+    <li><b>アプリ側</b>時刻を受け取る<br>画面を光らせる</li>
+  </ol>
+  <p>外部プログラムの起動、ファイル保存、通信など時間の読めない処理は、通知を取り出した側で行います。通知を送る <code>Event</code> と、外部の条件から発音する <code>trigger_input</code> は向きが逆です。</p>
+  <h4>エラーが発生したらどこで分かるか</h4>
+  <div class="tbl"><table>
+    <thead><tr><th>段階</th><th>例</th><th>返し方の案</th></tr></thead>
+    <tbody>
+      <tr><td>素材作成</td><td>ステレオなのに値が奇数個</td><td>受け取った値の個数とチャンネル数を返す。</td></tr>
+      <tr><td>トラック登録</td><td>不正記号・範囲外の発音位置</td><td>問題があるステップと期待した分割数を返す。</td></tr>
+      <tr><td>準備</td><td>必要な DSP が未対応、出力形式が不一致</td><td>再生開始前に対象トラックと不足する機能を返す。</td></tr>
+      <tr><td>演奏中</td><td>制御キューや通知キューの満杯</td><td>制御側には失敗を返す。音声側は待たず、取りこぼし数を後から取得できるようにする。</td></tr>
+    </tbody>
+  </table></div>
+  <h4>読み込みは個別に選べるようにする</h4>
   <p>最初の候補は一つのクレートです。Cargo フィーチャーで WAV 読み込みと自動分割を独立に有効化します。共通の <code>Sample</code> や <code>Clip</code> はどちらにも依存させません。</p>
   <div class="snippet"><div class="codehead"><span>Cargo.toml · 構成案の抜粋</span></div>
 <pre>[features]
@@ -490,7 +879,7 @@ default = []
 wav = []
 slice = []</pre></div>
   <p>この例は機能の名前だけを定義します。外部デコーダーを採用したら任意依存として宣言し、<code>wav</code> から <code>dep:依存名</code> を有効にします。読み込みモジュールには <code>#[cfg(feature = "wav")]</code> を付けます。分割処理も同様です。独立したバージョン管理が必要になった段階で、同じリポジトリの Cargo ワークスペースへ分ける選択肢があります。</p>
-  <h3>再生中の処理を軽く保つ</h3>
+  <h4>再生中の処理を軽く保つ</h4>
   <div class="pair">
     <div><h4>制御側で済ませる処理</h4><p>ファイル読み込み、分割、パターンの解析、メモリ確保を終えます。テンポ変更などは、反映時刻と値を容量の決まったキューへ渡します。</p></div>
     <div><h4>音声側で行う処理</h4><p>出力をゼロで初期化し、指定時刻に指示を反映します。ボイスを開始して加算し、終了した枠を再利用します。ディスク I/O、待機を伴うロックや大きな解放を避けます。</p></div>
@@ -705,6 +1094,14 @@ mod tests {
     <li><strong>設定を変えても音が同じ。</strong> 保存したファイルの先頭の定数を確認します。ブラウザでの編集は、すでに保存済みのファイルには反映されません。</li>
     <li><strong>手元の波形だと速さがおかしい。</strong> 入力のサンプルレートが 48 kHz かを確認します。異なる場合は事前にレート変換するか、第 6 章の読み取り増分を使います。</li>
   </ul>
+  <h3>使い勝手を確かめる順序</h3>
+  <ol>
+    <li><strong>最初の一音。</strong> <a href="#dx">冒頭の例</a>で、デコーダーや trait を知らなくても PCM とリズムだけから 1 小節を出力できるか。</li>
+    <li><strong>差し替え。</strong> 普通の音を交互再生に変更しても譜面を維持できるか。逆に秒指定に変えても音を作り直さずに済むか。</li>
+    <li><strong>演奏中の変更。</strong> BPM を半分にしても、鳴り始めた音の速度や秒指定の予定は変わらないか。1 音のランプが次の発音でリセットされるか。</li>
+    <li><strong>外部の型。</strong> 利用者が 3 回ごとのアクセントや独自カーブを追加するとき、内部のミキサーやキューを操作せずに書けるか。</li>
+  </ol>
+  <p>まず固定グリッド、単音、テンポ操作、フェード、PCM 出力で上の書き方を確認します。次に選択・ランダム・イベント・オートメーションを同じ拡張方法で表現し、入れ子や高度な音程処理を足しても最初のコードが複雑にならないかを見ます。</p>
   <h3>ライブラリ化の前に検証したいこと</h3>
   <p>以下は本体の実装時に確かめる項目です。教材の四つのテストとは別に管理します。</p>
   <div class="tbl"><table>
@@ -714,12 +1111,14 @@ mod tests {
       <tr><td>連続出力</td><td>同じ譜面を一括、128、256、不規則なフレーム数で出力し、開始位置の欠落や重複がないこと。</td></tr>
       <tr><td>変化の境界</td><td>テンポ変更や方向転換を発音時刻の直前・同時・直後に入れ、現在の音と次の音の扱いを比較する。</td></tr>
       <tr><td>分割と反転</td><td>空区間、範囲外、1 フレームだけの区間を試す。ステレオの左右が入れ替わらず、隣の区間を読まないこと。</td></tr>
+      <tr><td>乱数の再現性</td><td>同じシードでブロック長を変え、音の選択・強弱・時刻が一致すること。音の抽選だけを変えて時刻が変わらないこと。</td></tr>
+      <tr><td>状態とイベント</td><td>切り替えと発音が同時なら状態を先に反映する案を試す。通知だけのトラックでは PCM に音が加わらず、同じ位置で通知が重複しないこと。</td></tr>
       <tr><td>組み込み時の負荷</td><td>最大同時発音と頻繁なパラメータ変更を組み合わせ、音切れ、処理時間、動的なメモリ確保の有無を測る。</td></tr>
     </tbody>
   </table></div>
   <p>設計上の次の判断は、テンポ変更をいつ反映するか、ループの境界で余韻を残すか、ピッチを保つ時間伸縮をどの段階で提供するかです。まずは PCM だけで動く経路を基準に、各機能を独立に比較できます。</p>
 </section>
-<footer><span>Sequencer &nbsp; / &nbsp; Rust 設計資料</span><a href="#intro">先頭へ戻る ↑</a></footer>
+<footer><span>Sequencer &nbsp; / &nbsp; Rust 設計資料</span><a href="#dx">先頭へ戻る ↑</a></footer>
 </main>
 </div>
 <div id="toast" role="status"></div>
@@ -1027,6 +1426,16 @@ function setCurrent() {
         else link.removeAttribute("aria-current");
     }
 }
+const choices = document.querySelectorAll("#recipes button");
+function showRecipe(selected) {
+    for (const button of choices) {
+        const show = button === selected;
+        button.setAttribute("aria-pressed", show);
+        $(button.getAttribute("aria-controls")).hidden = !show;
+    }
+}
+choices.forEach(button => button.onclick = () => showRecipe(button));
+showRecipe(choices[0]);
 document.querySelectorAll("pre code").forEach(node => highlight(node));
 renderGrid();
 update();
