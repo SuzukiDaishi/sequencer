@@ -6,6 +6,7 @@
 
 - [最初の一音と用途別のコード例](https://suzukidaishi.github.io/sequencer/#dx)
 - [A → 逆B → 休 → D を編集して試聴する](https://suzukidaishi.github.io/sequencer/#named-steps)
+- [Kani による形式検証と保証範囲](https://suzukidaishi.github.io/sequencer/#formal)
 - [実装前のレビューと教材で修正した問題](https://suzukidaishi.github.io/sequencer/#review)
 - [コアと拡張の境界](https://suzukidaishi.github.io/sequencer/#core)
 - [Tone・シーケンス・マスターの音量を比較する](https://suzukidaishi.github.io/sequencer/#mix)
@@ -32,6 +33,24 @@
 ## 設計のポイント
 
 `song.track(tone, sequence)?` を共通の入り口にします。音を選ぶ規則には `tone_fn`、間隔や休符を決める規則には `generate`、発音候補の強さを変える処理には `map_hits` を使います。エンジンが時刻を計算し、実際の発音順で Tone を呼び出します。
+
+## Kani で形式検証する
+
+リポジトリのルートで実行します。Linux x86_64、rustup、最新の安定版 Rust、Python 3 を使用します。最初の 2 行は初回だけ必要です。
+
+```sh
+cargo +stable install --locked --version '=0.69.0' kani-verifier
+cargo kani setup
+python3 verification/verify.py
+```
+
+[発音と譜面の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs) は `api_contract.rs` を、[音声処理の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs) は HTML に埋め込んだ Rust を使います。通常の教材をコンパイルする際には Kani は不要です。
+
+- 時刻補正は `u64` の元時刻と `i64` の補正量を記号変数にし、`i128` で書いた仕様と照合します。繰り返しや先読みの境界も型の上限まで含みます。
+- 予約の安定整列は 2 音、チャンネル変換の書き込みは 2 フレームに限定しています。実行可能な例の各検証関数に前提があり、任意長の演奏全体や公開 API 案は保証範囲に含みません。
+- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 20 件の成功と 8 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
+
+## 教材とブラウザの動作確認
 
 [発音順を確認する教材](./api_contract.rs) は音声を生成せず、発音時刻と加工結果を記録します。リポジトリのルートから次のコマンドでテストできます。
 
