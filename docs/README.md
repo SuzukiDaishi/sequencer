@@ -2,7 +2,7 @@
 
 **[GitHub Pages で設計資料を読む](https://suzukidaishi.github.io/sequencer/)** · [HTML ファイル](./index.html)
 
-最初に、ライブラリを使う開発者が書くコードを比較できます。公開 API は設計案です。第 1 章のブラウザ試聴、第 7 章の発音順の検証、第 8 章の WAV 出力は、ライブラリ本体がなくても動作します。
+最初に、ライブラリを使う開発者が書くコードを比較できます。公開 API は設計案です。第 1 章のブラウザ試聴、第 2 章のチャンネル変換、第 7 章の発音順の検証、第 8 章の WAV 出力は、ライブラリ本体がなくても動作します。
 
 - [最初の一音と用途別のコード例](https://suzukidaishi.github.io/sequencer/#dx)
 - [実装前のレビューと教材で修正した問題](https://suzukidaishi.github.io/sequencer/#review)
@@ -11,6 +11,7 @@
 - [パラメーターの外部公開と平滑化](https://suzukidaishi.github.io/sequencer/#params)
 - [ダッキングと外部波形の入力](https://suzukidaishi.github.io/sequencer/#ducking)
 - [ステム入出力・VST 音源・AudioWorklet](https://suzukidaishi.github.io/sequencer/#output)
+- [モノラル・ステレオ・サラウンドの信号経路を試す](https://suzukidaishi.github.io/sequencer/#channels)
 - [イベントの受信と Tone の再生状態](https://suzukidaishi.github.io/sequencer/#monitor)
 - [将来の動的ミックスと HDR の検討](https://suzukidaishi.github.io/sequencer/#dynamic-mix)
 - [オフライン DSP・ループ探索・基準音程の推定](https://suzukidaishi.github.io/sequencer/#dsp)
@@ -40,7 +41,7 @@ rustc --edition=2021 --test docs/api_contract.rs -o checks
 
 教材の `trace` では時刻の補正量を符号付きフレーム数で返します。48 kHz で 5 ms 早める場合は `|_| -240` を渡します。曲頭より早くなる音はフレーム 0 に揃え、同じ位置の候補は生成順を保ちます。
 
-ブラウザの回帰テストは [tests/check_docs.py](https://github.com/SuzukiDaishi/sequencer/blob/main/tests/check_docs.py) にあります。再生要求が競合した場合の動作、トラックの時計とループの全選択肢、HTML 内の補間コード、編集後の WAV 出力を検査します。Rust 1.77 以降と Python のある環境で、リポジトリのルートから実行します。Playwright はテスト時だけ使用します。PATH に Chromium がある場合はブラウザのインストールを省けます。
+ブラウザの回帰テストは [tests/check_docs.py](https://github.com/SuzukiDaishi/sequencer/blob/main/tests/check_docs.py) にあります。再生要求の競合、トラックの時計とループ、チャンネルの変換行列、AudioWorklet の配列転送、HTML 内の補間コード、編集後の WAV 出力を検査します。Rust 1.77 以降と Python のある環境で、リポジトリのルートから実行します。Playwright はテスト時だけ使用します。PATH に Chromium がある場合はブラウザのインストールを省けます。
 
 ```sh
 python3 -m pip install playwright
@@ -161,11 +162,32 @@ song.set_track_loop(hats, Loop::Times(2))?;
 - 変化させたい値だけハンドルで渡す。アプリからは時刻、目標値、即時・線形・指数平滑のいずれかを指定する。VST などへの公開は任意とする。
 - ダッキングは対象トラックとキーのトラックを指定する拡張とする。キーにはシーケンスの音も、独立した入力トラックへ渡した録音やライブ音声も使える。減衰前の音量を参照し、対象にだけ減衰を適用してから出力する。
 
+## モノラル・ステレオ・サラウンド
+
+出力は既定でモノラル。ステレオにする場合は曲の設定を 1 行追加する。譜面や Tone の実装は共通で使える。
+
+```rust
+let kick = Sample::mono(kick_pcm, 48_000)?;
+let room = Sample::interleaved(room_pcm, 48_000, Layout::Stereo)?;
+let mut song = Sequencer::new(48_000, 120.0)?;
+song.set_output_layout(Layout::Stereo)?;
+song.track(kick, "x... x... x... x...")?;
+song.track(room, "x... .... .... ....")?;
+let lr = song.render_bars(1)?;
+assert_eq!(lr.len(), 96_000 * 2);
+```
+
+- 素材、トラック、メインの配置を分ける。ステムはトラックの配置を保つ。トラックの既定は曲の出力配置で、`song.set_track_layout(id, layout)?` で個別に指定できる。
+- 5.1ch は側方と後方の配置を区別する。7.1ch は L、R、C、LFE、BL、BR、SL、SR の順。独立した N 本には `Layout::discrete(n)?` を使う。出力にない役割をどうまとめるかは変換行列で明示する。
+- 1 フレームは同時刻の全チャンネル。インターリーブの要素数はフレーム数とチャンネル数の積。128 フレームのモノラル入力、ステレオのステム、5.1ch 出力はそれぞれ 128、256、768 要素になる。時計や発音通知はチャンネル間で共有する。
+
+[第 2 章の図](https://suzukidaishi.github.io/sequencer/#channel-routing)で各入力の送り先を確認できる。行列を使って 5.1ch をステレオに変換する Rust 教材は標準ライブラリだけで動く。第 1 章の試聴と第 8 章の WAV 出力はモノラル専用。
+
 ## 音量とミックス
 
 1. Tone のゲインを個々の音に掛ける。
 2. 同じシーケンスで鳴る音をまとめ、トラックのゲインを掛ける。外部入力も独立したトラックで扱う。判定用のゲインはキーの音量に影響させず、ダッキングの減衰量は対象のトラックにだけ掛ける。
-3. ここで各ステムを取り出す。メインに送るステムの和にマスターゲインを掛けて出力する。既定では全トラックが参加する。検出専用の入力は `song.set_main_output(key, false)?` でメインから外してもステムと判定信号を保つ。マスターを変えてもステムやダッキングの判定は変わらない。
+3. ここで各ステムを取り出す。メインに送るステムを出力配置に変換し、チャンネルごとの和にマスターゲインを掛ける。既定では全トラックが参加する。検出専用の入力は `song.set_main_output(key, false)?` でメインから外してもステムと判定信号を保つ。マスターを変えてもステムやダッキングの判定は変わらない。
 
 利用者がバスを組み立てる手順は設けない。Wwise の HDR を参考にした全体の動的ミックスは将来の検討とし、導入する場合はダッキングの後、ステムを取り出す前に各トラックの音量を補正する。
 

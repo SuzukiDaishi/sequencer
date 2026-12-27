@@ -120,6 +120,107 @@ class GuideTests(unittest.TestCase):
                 mode = "Loop::Forever" if count == "forever" else f"Loop::Times({count})"
                 self.assertIn(mode, result[2])
 
+    def test_channel_routes(self):
+        layouts = {
+            "Mono": ["M"],
+            "Stereo": ["L", "R"],
+            "Surround51Side": "L R C LFE SL SR".split(),
+            "Surround51Back": "L R C LFE BL BR".split(),
+            "Surround71": "L R C LFE BL BR SL SR".split(),
+        }
+        for (src, dst), (gains, code, counts) in self.settings(
+            "channelFigure",
+            """[Object.fromEntries(Array.from($("probeChannels").children, button => {
+                button.click();
+                const speakers = $("speakerField").querySelectorAll(".sent");
+                return [button.textContent, Object.fromEntries(Array.from(speakers,
+                    el => [el.firstChild.textContent, Number(el.lastChild.textContent)]))];
+            })), $("routeCode").textContent, $("channelCounts").textContent]""",
+        ):
+            with self.subTest(src=src, dst=dst):
+                inputs, outputs = layouts[src], layouts[dst]
+                self.assertEqual(list(gains), inputs)
+                self.assertIn(f"ステム {128 * len(inputs)} 個 → メイン {128 * len(outputs)} 個", counts)
+                explicit = len(inputs) > 2 and not set(inputs).issubset(outputs)
+                self.assertEqual("set_main_matrix" in code, explicit)
+                if src == "Mono":
+                    expected = {"Mono": {"M": 1}, "Stereo": {"L": 1, "R": 1}}.get(dst, {"C": 1})
+                    self.assertEqual(gains["M"], expected)
+                    continue
+                for ch in inputs:
+                    if dst in ("Mono", "Stereo"):
+                        surround = 0.5 if len(inputs) == 8 else math.sqrt(0.5)
+                        left = {"L": 1, "C": math.sqrt(0.5), "BL": surround, "SL": surround}
+                        right = {"R": 1, "C": math.sqrt(0.5), "BR": surround, "SR": surround}
+                        l, r = left.get(ch, 0), right.get(ch, 0)
+                        expected = {"M": (l + r) / 2} if dst == "Mono" else {"L": l, "R": r}
+                        expected = {k: round(v, 3) for k, v in expected.items() if v}
+                    elif len(outputs) == 6 and ch in ("BL", "BR", "SL", "SR"):
+                        target = outputs[4 if ch.endswith("L") else 5]
+                        expected = {target: 0.707 if len(inputs) == 8 else 1}
+                    else:
+                        expected = {ch: 1}
+                    self.assertEqual(gains[ch], expected, ch)
+        self.page.locator("#resetChannels").click()
+        self.assertEqual(self.page.locator("#routeResult").text_content(), "C → L × 0.707、R × 0.707")
+
+    def test_interleaved_conversion(self):
+        source = self.page.locator("#channelMath").text_content()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "channels.rs"
+            path.write_text(source + """
+                #[test]
+                fn mixed_channels() {
+                    let mut stereo = [0.0; 256];
+                    let mut surround = [0.0; 768];
+                    convert(&[1.0; 128], &mut stereo, &[[1.0], [0.5]]).unwrap();
+                    let mut rows = [[0.0; 2]; 6];
+                    rows[0][0] = 1.0;
+                    rows[1][1] = 1.0;
+                    convert(&stereo, &mut surround, &rows).unwrap();
+                    assert!(surround.chunks_exact(6).all(|v| v == [1., 0.5, 0., 0., 0., 0.]));
+                    let before = surround;
+                    assert!(convert(&stereo, &mut surround[..767], &rows).is_err());
+                    assert!(convert(&stereo[..254], &mut surround, &rows).is_err());
+                    rows[0][0] = f32::NAN;
+                    assert!(convert(&stereo, &mut surround, &rows).is_err());
+                    assert_eq!(surround, before);
+                }
+            """, encoding="utf-8")
+            compile_and_run(path.parent, path)
+            compile_and_run(path.parent, path, "--test")
+
+    def test_worklet_channels(self):
+        # Wasm の代わりにフレーム番号とチャンネル番号を埋め、順序と時計を検査する。
+        self.page.evaluate("""() => {
+            const Processor = Function("return class {" + $("workletChannels").textContent + "}")();
+            for (const k of [1, 2, 6, 8]) {
+                const proc = new Processor();
+                proc.order = Array.from({length:k}, (_, c) => k - 1 - c);
+                proc.pcm = new Float32Array(128 * k);
+                let cursor = 0;
+                proc.wasm = {render_interleaved(n) {
+                    if (n < 1 || n > 128) throw Error("invalid frame count");
+                    for (let i = 0; i < n * k; i++) proc.pcm[i] = cursor * k + i;
+                    cursor += n;
+                }};
+                for (const frames of [0, 1, 127, 128, 700]) {
+                    const planes = proc.order.map(() => new Float32Array(frames));
+                    const start = cursor;
+                    proc.process([], [planes]);
+                    if (cursor !== start + frames) throw Error("clock");
+                    planes.forEach((plane, c) => {
+                        if (!plane.every((x, i) => x === (start + i) * k + proc.order[c]))
+                            throw Error("channel order");
+                    });
+                }
+                const old = cursor;
+                const wrong = Array.from({length:k + 1}, () => new Float32Array([1]));
+                proc.process([], [wrong]);
+                if (cursor !== old || wrong.some(p => p[0] !== 0)) throw Error("layout mismatch");
+            }
+        }""")
+
     def test_interpolation(self):
         code = self.page.locator("#readMono").text_content()
         with tempfile.TemporaryDirectory() as tmp:
