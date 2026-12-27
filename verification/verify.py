@@ -22,7 +22,10 @@ def extract(html, code_id):
 def prepare(work):
     (work / "docs").mkdir()
     (work / "verification").mkdir()
-    for path in ("docs/api_contract.rs", "verification/contract.rs", "verification/audio.rs"):
+    for path in (
+        "docs/api_contract.rs", "docs/layout.rs",
+        "verification/contract.rs", "verification/audio.rs",
+    ):
         shutil.copyfile(ROOT / path, work / path)
     html = (ROOT / "docs/index.html").read_text(encoding="utf-8")
     for code_id in ("source", "channelMath", "readMono"):

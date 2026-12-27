@@ -51,6 +51,26 @@ rustc --edition=2021 docs/api_contract.rs -o "$workdir/demo"
 
 音をファイルで聴くには、[第 8 章](https://suzukidaishi.github.io/sequencer/#example)から別の教材 `render.rs` を保存してください。こちらは 3 トラックのドラム譜面から `bar.wav` を作ります。
 
+## チャンネルの順序を合わせる
+
+[配置を編集するデモ](https://suzukidaishi.github.io/sequencer/#channel-routing)で「5.1 別順 → 5.1」を選ぶと、入力の `L C R SL SR LFE` を出力の `L R C LFE SL SR` に並べ替える対応表を確認できます。入力順と出力順は直接編集できます。
+
+```rust
+use Channel::*;
+
+let file = Layout::ordered([L, C, R, SL, SR, Lfe(1)])?;
+let map = file.permutation_to(&Layout::Surround51Side)?;
+assert_eq!(map.indices(), &[0, 2, 1, 5, 3, 4]);
+```
+
+[単独で動く Rust 教材](docs/layout.rs)には、5.1.2、7.1.4、22.2 を含む 16 種類の配置を用意しました。5.2 は独立した LFE を 2 本持つ音源に使います。未登録の役割は `Custom(42)` のように共通の番号で指定できます。同じ 8 本でも 5.1.2 と 7.1 のように役割が違う場合は、並べ替えを拒否します。[配置と変換の規則](https://suzukidaishi.github.io/sequencer/#layout-order)も参照してください。
+
+```sh
+workdir=$(mktemp -d)
+rustc --edition=2021 docs/layout.rs -o "$workdir/layout"
+"$workdir/layout"
+```
+
 ## 設計の読みどころ
 
 | 知りたいこと | 読む場所 |
@@ -95,7 +115,7 @@ cargo kani setup
 python3 verification/verify.py
 ```
 
-[実行スクリプト](verification/verify.py) は [発音・譜面](verification/contract.rs) と [HTML から抽出した音声処理](verification/audio.rs) を検証します。各関数に前提と範囲があります。たとえば予約の安定整列は 2 音が対象です。[GitHub Actions](.github/workflows/verify.yml) も main への push とプルリクエストで同じスクリプトを実行します。
+[実行スクリプト](verification/verify.py) は [発音・譜面](verification/contract.rs) と [チャンネル配置と HTML 内の音声処理](verification/audio.rs) を検証します。各関数に前提と範囲があります。たとえば予約の安定整列は 2 音が対象です。[GitHub Actions](.github/workflows/verify.yml) も main への push とプルリクエストで同じスクリプトを実行します。
 
 ブラウザの操作や生成コードとの連携を変更した場合は、[回帰テスト](tests/check_docs.py) も実行します。Python の仮想環境を使い、`chromium` が PATH にあれば 2 行目を省けます。
 

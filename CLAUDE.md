@@ -6,6 +6,7 @@ Rust の波形シーケンサーの API を設計し、実行可能な教材で�
 
 - `README.md` に実行手順と設計資料へのリンクがある。公開資料の本文、ブラウザのデモ、ダウンロード用コードは `docs/index.html` にある。構想の補足は `docs/README.md` を参照する。
 - `docs/api_contract.rs` は単独で保存して `rustc --edition=2021` で動かす教材。48 kHz、整数ミリ秒のオフライン処理で、発音ログを返す。通常のビルドに Kani や外部クレートを要求しない。
+- `docs/layout.rs` は配置と並べ替えの独立教材。定数の順序を変更した場合は `docs/index.html` の `layoutDefs` と `tests/check_docs.py` の `test_layout_contract` を照合する。
 - 現在は Cargo プロジェクトを持たない。公開 API 案を変更するときは、利用者が書く短い例と処理の流れを先に確認する。
 - 本体の実装順は `docs/index.html` の第 11 章（`#implementation-plan`）にある。各段階の `#stage-N` と第 9 章の `#checks-N` を対応させる。現在の Kani の結果は教材に対するもので、本体へ移した処理は本体側で検証する。
 
@@ -30,6 +31,7 @@ codegraph impact scheduled_frame --depth 1
 - `A ~B . D` の反転はその発音だけに作用する。休符は時間を進め、発音回数を消費しない。`Some(Step::rest(...))` と列の終端 `None` を区別する。
 - `LoopMode::Forward` は先頭に戻る。`PingPong` は両端を 1 周に 1 回ずつ通る（`A B C D C B`）。トラックの方式は内側の反復を含む譜面全体に適用し、各発音の波形の向きは保つ。
 - 補正後の時刻で並べ、同時刻では生成順を保つ。出力区間は `[start, stop)`。曲頭より早い音は 0 に揃え、先読み幅を超える前倒しや時刻のオーバーフローはエラーにする。
+- `Layout` は役割と格納順、または独立した本数を表す。同じ本数から配置を推測しない。対応表は出力番号から入力番号を引く。LFE の番号とサブウーファーの台数は区別する。
 - チャンネル間で対応させるのはフレーム数。インターリーブされた値の個数はフレーム数とチャンネル数の積になる。素材の解析や BPM 推定はオフライン DSP 側の設計として扱う。
 
 ## 検証の進め方
@@ -42,6 +44,8 @@ codegraph impact scheduled_frame --depth 1
 workdir=$(mktemp -d)
 rustc --edition=2021 -Dwarnings --test docs/api_contract.rs -o "$workdir/checks"
 "$workdir/checks"
+rustc --edition=2021 -Dwarnings --test docs/layout.rs -o "$workdir/layout-checks"
+"$workdir/layout-checks"
 python3 tests/check_docs.py -v
 ```
 

@@ -1,4 +1,4 @@
-//! verify.py が index.html から取り出した Rust をそのまま組み込む。
+//! HTML から取り出した Rust と独立教材の layout.rs を直接検証する。
 mod wav {
     include!("source.rs");
 
@@ -129,6 +129,71 @@ mod interpolation {
             assert!(x.is_finite() && (0.0..=1.0).contains(&x));
             if length == 1 || pos >= 1.0 {
                 assert_eq!(x, clip[length - 1]);
+            }
+        }
+    }
+}
+
+mod orders {
+    include!("../docs/layout.rs");
+
+    #[kani::proof]
+    fn samples_match_frames_without_overflow() {
+        // 各配置の実際の幅を、全フレーム数で u128 の仕様と比較する。
+        let frames: usize = kani::any();
+        let check = |layout: Layout, width: u128| {
+            let expected = usize::try_from(width * frames as u128).ok();
+            assert_eq!(layout.samples_for(frames).ok(), expected);
+        };
+        check(Layout::Surround51Side, 6);
+        check(Layout::Surround52, 7);
+        check(Layout::Surround512Front, 8);
+        check(Layout::Surround512Middle, 8);
+        check(Layout::Surround714, 12);
+        check(Layout::Surround222, 24);
+        kani::cover!(
+            frames == 128 && Layout::Surround222.samples_for(frames) == Ok(3072),
+            "22.2 block"
+        );
+    }
+
+    #[kani::proof]
+    #[kani::unwind(8)]
+    fn reordered_51_keeps_each_frame() {
+        // 準備済みの 5.1 の対応表。6 本の書き込みと 2 フレームに終了判定を加える。
+        let map = Permutation {
+            src: vec![0, 2, 1, 5, 3, 4],
+        };
+        let input: [f32; 12] = kani::any();
+        let mut output = [0.0; 12];
+        map.apply(&input, &mut output).unwrap();
+        // NaN や符号付きゼロもビット単位で保存する。
+        let i: usize = kani::any();
+        kani::assume(i < 12);
+        let expected = (i / 6) * 6 + [0, 2, 1, 5, 3, 4][i % 6];
+        assert_eq!(output[i].to_bits(), input[expected].to_bits());
+    }
+
+    #[kani::proof]
+    #[kani::unwind(4)]
+    fn distinct_low_frequency_channels() {
+        // 2 本の役割の検査と検索。LFE 番号は u16 全域。
+        let id: u16 = kani::any();
+        let src = Layout::ordered([Lfe(1), Lfe(id)]);
+        match id {
+            0 => assert_eq!(src, Err(LayoutError::InvalidLfe)),
+            1 => assert_eq!(src, Err(LayoutError::Duplicate(Lfe(1)))),
+            _ => {
+                let dst = Layout::ordered([Lfe(2), Lfe(1)]).unwrap();
+                let map = src.unwrap().permutation_to(&dst);
+                kani::cover!(id == 2 && map.is_ok(), "swap LFE1 and LFE2");
+                if id == 2 {
+                    let map = map.unwrap();
+                    assert_eq!(map.indices()[0], 1);
+                    assert_eq!(map.indices()[1], 0);
+                } else {
+                    assert!(matches!(map, Err(LayoutError::Missing(Lfe(2)))));
+                }
             }
         }
     }

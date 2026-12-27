@@ -269,13 +269,9 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(page.locator("#loopHats").text_content(), "AABAAB")
 
     def test_channel_routes(self):
-        layouts = {
-            "Mono": ["M"],
-            "Stereo": ["L", "R"],
-            "Surround51Side": "L R C LFE SL SR".split(),
-            "Surround51Back": "L R C LFE BL BR".split(),
-            "Surround71": "L R C LFE BL BR SL SR".split(),
-        }
+        layouts = self.page.evaluate("""Object.fromEntries(Object.entries(layoutDefs)
+            .map(([key, [, roles]]) => [key, roles.split(" ")]))""")
+        five = {"Surround51Side", "Surround51Back", "Alternate51"}
         for (src, dst), (gains, code, counts) in self.settings(
             "channelFigure",
             """[Object.fromEntries(Array.from($("probeChannels").children, button => {
@@ -285,32 +281,81 @@ class GuideTests(unittest.TestCase):
                     el => [el.firstChild.textContent, Number(el.lastChild.textContent)]))];
             })), $("routeCode").textContent, $("channelCounts").textContent]""",
         ):
+            if "Custom" in (src, dst):
+                continue  # 手入力は test_custom_channels で編集する
             with self.subTest(src=src, dst=dst):
                 inputs, outputs = layouts[src], layouts[dst]
                 self.assertEqual(list(gains), inputs)
                 self.assertIn(f"ステム {128 * len(inputs)} 個 → メイン {128 * len(outputs)} 個", counts)
-                explicit = len(inputs) > 2 and not set(inputs).issubset(outputs)
-                self.assertEqual("set_main_matrix" in code, explicit)
-                if src == "Mono":
-                    expected = {"Mono": {"M": 1}, "Stereo": {"L": 1, "R": 1}}.get(dst, {"C": 1})
-                    self.assertEqual(gains["M"], expected)
+                if set(inputs) <= set(outputs):
+                    self.assertNotIn("set_main_matrix", code)
+                    self.assertEqual(gains, {ch: {ch: 1} for ch in inputs})
+                    continue
+                if src == "Mono" and (dst == "Stereo" or "C" in outputs):
+                    self.assertEqual(gains["M"], {"L": 1, "R": 1} if dst == "Stereo" else {"C": 1})
+                    continue
+                downmix = src in five | {"Surround71"} and dst in five | {"Mono", "Stereo"}
+                self.assertEqual("set_main_matrix" in code, downmix)
+                if not downmix and (src, dst) != ("Stereo", "Mono"):
+                    self.assertIn("行列が必要", code)
+                    self.assertFalse(any(gains.values()))
                     continue
                 for ch in inputs:
                     if dst in ("Mono", "Stereo"):
-                        surround = 0.5 if len(inputs) == 8 else math.sqrt(0.5)
+                        surround = 0.5 if src == "Surround71" else math.sqrt(0.5)
                         left = {"L": 1, "C": math.sqrt(0.5), "BL": surround, "SL": surround}
                         right = {"R": 1, "C": math.sqrt(0.5), "BR": surround, "SR": surround}
                         l, r = left.get(ch, 0), right.get(ch, 0)
                         expected = {"M": (l + r) / 2} if dst == "Mono" else {"L": l, "R": r}
                         expected = {k: round(v, 3) for k, v in expected.items() if v}
-                    elif len(outputs) == 6 and ch in ("BL", "BR", "SL", "SR"):
-                        target = outputs[4 if ch.endswith("L") else 5]
-                        expected = {target: 0.707 if len(inputs) == 8 else 1}
+                    elif ch in ("BL", "BR", "SL", "SR"):
+                        target = ("B" if dst == "Surround51Back" else "S") + ch[1]
+                        expected = {target: 0.707 if src == "Surround71" else 1}
                     else:
                         expected = {ch: 1}
                     self.assertEqual(gains[ch], expected, ch)
         self.page.locator("#resetChannels").click()
         self.assertEqual(self.page.locator("#routeResult").text_content(), "C → L × 0.707、R × 0.707")
+
+    def test_custom_channels(self):
+        page = self.page
+        page.locator("#alternate51").click()
+        self.assertIn("[0, 2, 1, 5, 3, 4]", page.locator("#routeDetails").text_content())
+        page.locator("#compareEight").click()
+        self.assertIn("TFL, TFR", page.locator("#routeDetails").text_content())
+        page.locator("#show222").click()
+        self.assertEqual(page.locator("#speakerField .sent").get_attribute("data-index"), "9")
+        self.assertIn("3072", page.locator("#channelCounts").text_content())
+        page.locator("#mainOrder").fill("X42 LFE2 R LFE1 L")
+        page.locator("#stemOrder").fill("L R X42 LFE LFE2")
+        self.assertIn("[2, 4, 1, 3, 0]", page.locator("#routeDetails").text_content())
+        self.assertIn("Custom(42)", page.locator("#routeCode").text_content())
+        page.locator("#probeChannels button").nth(4).click()
+        self.assertEqual(page.locator("#speakerField .sent").get_attribute("data-index"), "1")
+        for invalid in ["", "L L", "LFE LFE1", "LFE0", "LFE65536", "X4294967296", "other"]:
+            page.locator("#stemOrder").fill(invalid)
+            self.assertTrue(page.locator("#layoutError").text_content())
+            self.assertFalse(page.locator("#channelPreview").is_visible())
+            self.assertNotIn("song.", page.locator("#routeCode").text_content())
+        page.locator("#resetChannels").click()
+        self.assertTrue(page.locator("#channelPreview").is_visible())
+
+    def test_layout_contract(self):
+        # すべてのプリセットで HTML が示す入力順と Rust の定数を照合する。
+        declarations = self.page.evaluate("""Object.entries(layoutDefs).map(([id, [, order]]) => {
+            const roles = order.split(" ");
+            return [rustLayout(id, roles), rustLayout("Custom", roles)];
+        })""")
+        cases = [f"assert_eq!({constant}, {explicit});" for constant, explicit in declarations]
+        example = self.page.locator("#layoutCode").text_content()
+        source = (DOCS / "layout.rs").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "layout.rs"
+            path.write_text(source + """
+                #[test]
+                fn catalog() -> Result<(), LayoutError> {
+            """ + example + "\n".join(cases) + "\nOk(())\n}", encoding="utf-8")
+            compile_and_run(path.parent, path, "--test")
 
     def test_interleaved_conversion(self):
         source = self.page.locator("#channelMath").text_content()
@@ -355,7 +400,7 @@ class GuideTests(unittest.TestCase):
         # Wasm の代わりにフレーム番号とチャンネル番号を埋め、順序と時計を検査する。
         self.page.evaluate("""() => {
             const Processor = Function("return class {" + $("workletChannels").textContent + "}")();
-            for (const k of [1, 2, 6, 8]) {
+            for (const k of [1, 2, 6, 7, 8, 12, 16, 24]) {
                 const proc = new Processor();
                 proc.order = Array.from({length:k}, (_, c) => k - 1 - c);
                 proc.pcm = new Float32Array(128 * k);
