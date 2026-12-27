@@ -462,9 +462,15 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
 </aside>
 <main>
 <section id="dx">
-  <div class="kicker">00 &nbsp; / &nbsp; DEVELOPER EXPERIENCE <span class="tag">未実装の API 案</span></div>
+  <div class="kicker">00 &nbsp; / &nbsp; DEVELOPER EXPERIENCE <span class="tag">Rust 0.1 · 実装と API 設計</span></div>
   <h1>音声シーケンサーの設計</h1>
   <p class="lead">Rust で波形とリズムを組み合わせ、音を作るためのライブラリです。まずは 1 音を置き、必要に応じて音量調整や外部からの操作を加えます。</p>
+  <div class="callout"><strong>実際の Rust エンジンをブラウザで試す</strong><br>
+    <a class="button primary" href="./studio/">Sequencer Studio を開く →</a>
+    <a class="button" href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/studio/examples/rhythm.rs">日本語コメント付き Rust 例</a>
+    <p>「波形エディター」で音声を開き、分割した区間を加工・登録します。音名の ＋ を押すと「シーケンサー」にトラックが追加されます。最初から入っている打音でも試せます。</p>
+    <p>以下の設計例には検討中の書式も含まれます。実際の API とビルド手順は <a href="https://github.com/SuzukiDaishi/sequencer#readme">README</a> にあります。</p>
+  </div>
   <div class="switches" id="recipes" role="group" aria-label="利用コードの例を切り替える">
     <button aria-pressed="true" aria-controls="basic">まず 1 音</button>
     <button aria-pressed="false" aria-controls="cycle">交互に鳴らす</button>
@@ -661,7 +667,7 @@ let hat = hat.tail(Tail::Natural);</code></pre></div>
   <p>目標は、開発者が自分のアプリに組み込める Rust ライブラリです。音源は PCM（各時点の振幅を数値として並べたデータ）です。専用の DAW 画面や MIDI の再生は当面の対象に含めません。</p>
   <div class="pair">
     <div><h4>今、試せること</h4><p>この章の試聴はブラウザ内の JavaScript で合成します。<a href="#example">第 8 章</a>の独立した Rust サンプルは同じ設定で WAV を保存します。どちらも外部音源は不要です。</p></div>
-    <div><h4>これから設計すること</h4><p>ライブラリ本体の公開 API、WAV 読み込み、分割処理、再生中の変更や音程処理は設計案です。各章の例は、明記したものを除き初期パターンを基準にします。</p></div>
+    <div><h4>Rust 版で試す</h4><p><a href="./studio/">Studio</a> では WAV 読み込み、分割、再生中の譜面変更や速度と連動する移調が使えます。各章の例は、明記したものを除き初期パターンを基準にします。</p></div>
   </div>
 </section>
 <section id="flow">
@@ -1104,7 +1110,7 @@ process(_inputs, outputs) {
 }</code></pre></div>
     <p>Web Audio の出力ポート内では各配列が同じフレーム数です。<code>render_interleaved</code> はアプリ側の橋渡し関数で、引数はフレーム数です。機器が受け取れる本数と順序を事前に確認し、独立した信号を保つ接続では <code>channelInterpretation: "discrete"</code> を検討します。サラウンドを出せない機器には、確認した行列でステレオに変換するか、準備時にエラーを返します。</p>
   </details>
-  <p class="note">ここまでの入出力は設計例です。VST や AudioWorklet への接続機能は未実装です。</p>
+  <p class="note"><a href="./studio/">Studio</a> は Worker 上で Rust / Wasm が生成した PCM を AudioWorklet に渡します。VST 音源への接続は設計例です。</p>
 </section>
 <section id="patterns">
   <span class="chapter">03 &nbsp; / &nbsp; PATTERNS</span>
@@ -1388,7 +1394,7 @@ assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre><
   <span class="chapter">07 &nbsp; / &nbsp; RUST API</span>
   <h2>開発者が書くコードから設計する</h2>
   <p>最初に覚えるのは <code>song.track(何を, いつ)?</code> です。まずは波形と文字列を渡します。次に<a href="#wrap">既存の音を包む</a>、<a href="#generate">発音間隔を作る</a>、<a href="#closures">クロージャを組み合わせる</a>の順に試せます。独自の型は、ルールに名前を付けて再利用したいときに定義できます。</p>
-  <div class="callout warn"><strong>本体の API は未実装です。</strong> この章は利用者が書くコードの設計例です。初版で扱う機能、実装順、確定した境界の動作は<a href="#implementation-plan">第 11 章の実装計画</a>にまとめました。コード例は個別の抜粋で、同名の変数は各例で用意したものとします。</div>
+  <div class="callout warn"><strong>実行する場合は <a href="https://github.com/SuzukiDaishi/sequencer/tree/main/crates/studio/examples">Rust 例</a>を参照してください。</strong> この章は利用者が書くコードの設計例です。初版で扱う機能、実装順、確定した境界の動作は<a href="#implementation-plan">第 11 章の実装計画</a>にまとめました。コード例は個別の抜粋で、同名の変数は各例で用意したものとします。</div>
   <div class="api-index">
     <a href="#core">基本構造と拡張の境界</a>
     <a href="#mix">Tone・シーケンス・マスターの音量</a>
@@ -2130,7 +2136,7 @@ while let Some(event) = control.next_event() {
     </tbody>
   </table></div>
   <h4>読み込みは個別に選べるようにする</h4>
-  <p>同一の Cargo ワークスペースで、手元の PCM を直接使う本体と、任意のオフライン解析クレートを分ける案です。WAV 読み込みは任意機能とし、<code>Sample</code> と <code>Clip</code> はデコーダーにも解析モデルにも依存させません。<a href="#dsp">第 10 章</a>で入出力を定義します。</p>
+  <p>同一の Cargo ワークスペースで、手元の PCM を直接使う本体と、任意のオフライン解析クレートを分けています。WAV 読み込みは任意機能とし、<code>Sample</code> と <code>Clip</code> はデコーダーにも解析モデルにも依存させません。<a href="#dsp">第 10 章</a>で入出力を定義します。</p>
   <h4>再生中の処理を軽く保つ</h4>
   <div class="pair">
     <div><h4>制御側で済ませる処理</h4><p>ファイル読み込み、分割、パターンの解析、メモリ確保を終えます。テンポ変更などは、反映時刻と値を容量の決まったキューへ渡します。</p></div>
@@ -2285,7 +2291,7 @@ engine.render_to(&amp;mut io)?;</code></pre></div>
 
   <h3 id="interactive-music">7.10　ステートで曲を変える。縦遷移と横遷移</h3>
   <p>探索中に敵が近づいたら、今のフレーズに打楽器を加える。戦闘が始まったら、次の小節頭で戦闘曲に移る。アプリは「探索・警戒・戦闘」のどれを望むかを送り、シーケンサーが譜面に合う切り替え位置を決めます。</p>
-  <div class="callout"><strong>任意拡張の仕様案・未実装。</strong> 以下の図は期待する動作を示します。第 1 章の試聴と第 8 章の WAV 教材にはこの機能を含みません。基本の <code>Tone</code> と <code>Sequence</code> に必須メソッドを増やしません。</div>
+  <div class="callout"><strong><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/studio/examples/scenes.rs">縦遷移と横遷移の実行例</a>があります。</strong> 以下の図は期待する動作を示します。第 1 章の試聴と第 8 章の WAV 教材にはこの機能を含みません。基本の <code>Tone</code> と <code>Sequence</code> に必須メソッドを増やしません。</div>
   <div class="pair">
     <div><h4 id="vertical-transition">縦遷移　重ね方を変える</h4><p>同じ区間を演奏しながら、パートごとの音量を変えます。無音だった打楽器も拍を刻んでいるので、途中から音を出してもほかのパートと位置が揃います。</p></div>
     <div><h4 id="horizontal-transition">横遷移　演奏する区間を替える</h4><p>複数のトラックをひとまとめにした区間をセクションと呼びます。切り替え位置で次のセクションを先頭から開始し、前のセクションと短時間重ねて音をつなげます。</p></div>
@@ -2699,6 +2705,10 @@ mod tests {
   <span class="chapter">09 &nbsp; / &nbsp; VERIFICATION</span>
   <h2>動作を確かめる</h2>
   <h3 id="formal">Kani で Rust の処理を形式検証する</h3>
+  <div class="callout"><strong>ライブラリを直接検証する 11 件と、教材の 30 件を分けて検査します。</strong>
+    <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/sequencer/src/proofs.rs">本体の 10 件</a>は、時刻補正、出力境界、反転、チャンネル数、反復長、折り返し、休符、遷移の予約・取り消し・終了時刻を対象にしています。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/sequencer-dsp/src/lib.rs">DSP の 1 件</a>は 1〜4,096 フレーム、1〜32 分割かつ分割数がフレーム数以下で、隣接する区間の境界と全体の両端を確認します。ライブラリで到達条件 10 件、教材で 18 件を確認します。</p>
+    <p>次の表は独立教材の検証範囲です。ライブラリのみを検証するコマンドは <code>python3 verification/verify.py --only library</code> です。</p>
+  </div>
   <p>発音の補正量が最小の <code>i64::MIN</code> だったら、時刻の計算は安全でしょうか。<a href="https://model-checking.github.io/kani/">Kani</a> は変数を記号として扱い、指定した範囲内で条件を破る入力が存在するかを調べます。この例では、符号付き 128 ビット整数で書いた仕様と <code>scheduled_frame</code> の結果を比較します。</p>
   <div class="callout"><strong>先読みから漏れる音はあるか。</strong><br>
     出力区間の終端を <code>stop</code>、前倒しの上限を <code>early</code> とします。先読みを終えた時点で、未確認の音の元時刻は <code>stop + early</code> 以上です。許可された補正後の時刻は必ず <code>stop</code> 以上になります。等号のとき、その音を鳴らすのは次の区間です。上限の加算があふれたときはエラーで止めます。
@@ -2723,8 +2733,8 @@ mod tests {
 <pre><code id="verifyKani">cargo +stable install --locked --version '=0.69.0' kani-verifier
 cargo kani setup
 python3 verification/verify.py</code></pre></div>
-  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 18 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">配置・波形・WAV の 12 件</a>は <code>layout.rs</code> と、この HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 18 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
-  <p class="note">保証は各検証関数に書かれた前提と範囲に限られます。任意の長さの曲を通した <code>trace</code> 全体、任意のユーザー実装、ブラウザの再生、ファイル入出力、未実装の公開 API や DSP は含みません。既存の実行テストは、部品の接続や入出力を確かめるために残しています。</p>
+  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 18 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">配置・波形・WAV の 12 件</a>は <code>layout.rs</code> と、この HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は教材の境界の 18 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
+  <p class="note">保証は各検証関数に書かれた前提と範囲に限られます。任意の長さの曲を通した <code>trace</code> 全体、任意のユーザー実装、ブラウザの再生、ファイル入出力、実録音での解析精度 は含みません。既存の実行テストは、部品の接続や入出力を確かめるために残しています。</p>
   <h3>書き出した WAV 教材の動作確認</h3>
   <p>第 8 章のソースには四つのテストが含まれます。同じフォルダから実行してください。テスト時は WAV を書き込まないので、既存ファイルがある状態でも実行できます。</p>
   <div class="snippet"><div class="codehead"><span>ターミナル · テスト</span><button data-copy="test">コピー</button></div>
@@ -2778,7 +2788,7 @@ python3 verification/verify.py</code></pre></div>
   </table></div>
   <p>名前付きの譜面では、<a href="#named-steps">試聴用の 4 マス</a>を基準に、A・B・D の順再生と逆再生、休みの 7 通りを各マスに指定しました。全 7⁴ = 2,401 通りを Rust で検査し、文字列と配列で同じ音、向き、休みになることを確かめます。ブラウザでは長い B の余韻、全休符、試聴の取り消し、生成コードのコンパイルも別途検査します。</p>
   <h4 id="tempo-boundary">最優先　先読みとループを両立させる</h4>
-  <p>次は本体の実装時に通したい例です。48 kHz・120 BPM・4/4 の 1 小節を 2 周します。変更前の 2 周目の先頭は 96,000 フレームです。そこの音だけ 5 ms 早め、95,900 で曲を 60 BPM に変えます。別のトラックは 90 BPM・3/4 に固定します。</p>
+  <p>次は本体の回帰テストで扱う例です。48 kHz・120 BPM・4/4 の 1 小節を 2 周します。変更前の 2 周目の先頭は 96,000 フレームです。そこの音だけ 5 ms 早め、95,900 で曲を 60 BPM に変えます。別のトラックは 90 BPM・3/4 に固定します。</p>
   <ol class="flow">
     <li><b>95,760</b>2 周目の音を前倒しで発音。元の周とステップを記録。</li>
     <li><b>95,900</b>曲のテンポを半減。小節末まで残り 100 フレームが 200 に。</li>
@@ -2880,7 +2890,7 @@ python3 verification/verify.py</code></pre></div>
   <h2>長い録音から、繰り返し使える音を作る</h2>
   <p>ピアノの単音を順に弾いた録音から、1 音ずつ取り出す。音の高さを調べ、鍵盤を押している間だけ自然に伸ばせる区間を見つける。こうした解析は素材を読み込むときに一度行い、結果を保存します。</p>
   <p>ドラムループや演奏の録音なら、<a href="#bpm-estimation">BPM と拍位置</a>を調べて、シーケンサーのテンポや拍ごとの切り出しに使えます。</p>
-  <div class="callout warn"><strong>拡張設計・未実装。</strong> 切り出した音の自然さと、音程・テンポ・拍位置の精度を優先します。方式の選定は実録音で比較してから行います。第 1 章のデモはこの解析を実行しません。</div>
+  <div class="callout warn"><strong><a href="./studio/">Studio</a> の「音源を解析」で YIN の単音推定、打音間隔による BPM 候補、波形差によるループ候補を試せます。</strong> 切り出した音の自然さと、音程・テンポ・拍位置の精度を優先します。方式の選定は実録音で比較してから行います。第 1 章のデモはこの解析を実行しません。</div>
   <ol class="flow">
     <li><b>入力</b>長い WAV や手持ちの PCM</li>
     <li><b>オフライン解析</b>切断位置・音程・ループ・BPM・拍位置</li>
@@ -2888,7 +2898,7 @@ python3 verification/verify.py</code></pre></div>
     <li><b>演奏</b>保存した区間やテンポを再利用</li>
   </ol>
   <h3>本体との境界</h3>
-  <p>同じリポジトリに任意の解析クレート <code>sequencer-dsp</code> を置く案です。入力は PCM、レート、チャンネル数と配置。出力は元の音声に対するフレーム位置と推定値です。解析側からもシーケンサーの時計やトラックを要求しません。</p>
+  <p>同じリポジトリに任意の解析クレート <code>sequencer-dsp</code> を置いています。入力はインターリーブの PCM、レート、チャンネル数。出力は元の音声に対するフレーム位置と推定値です。解析側からもシーケンサーの時計やトラックを要求しません。</p>
   <p>多チャンネルの BPM 解析では、逆相の左右が相殺しないよう、各チャンネルでアタックの強さを求めてからまとめます。既定ではすべての LFE を除き、対象がなければ候補を空にします。音程推定は単音の聞こえるチャンネルを選び、無関係なマイクの信号を単純に混ぜません。解析に使った配置・順序・対象チャンネルも保存し、変更時はキャッシュを無効にします。</p>
   <div class="tbl"><table>
     <thead><tr><th>担当</th><th>受け持つ処理</th></tr></thead>
@@ -3065,9 +3075,9 @@ song.track(tone, "x... .... .... ....")?;</code></pre></div>
 <section id="implementation-plan">
   <span class="chapter">11 &nbsp; / &nbsp; IMPLEMENTATION PLAN</span>
   <h2>実装計画と完了条件</h2>
-  <p class="lead">最初の目標は、利用者が渡した 1 音を 1 小節に 2 回置き、発音位置まで正しい PCM を返すことです。そこから同じ譜面を、異なるテンポのトラックや可変長の出力にも使えるようにします。</p>
-  <div class="callout"><strong>現在地　設計レビュー完了・本体の実装前</strong><br>
-    動くのはブラウザのデモ、<a href="#layout-order">チャンネルの並べ替え</a>、<a href="#contract-test">発音ログ</a>、<a href="#example">WAV 教材</a>です。<a href="#formal">Kani の保証範囲</a>もこれらの Rust コードに限ります。以下のファイル名・コマンドは本体を作るときの配置と実行例です。</div>
+  <p class="lead">1 音を 1 小節に 2 回置くところから、異なるテンポのトラックや可変長の出力までを順に確認します。</p>
+  <div class="callout"><strong>現在地　Cargo ワークスペースと Wasm 版デモを公開</strong><br>
+    <a href="https://github.com/SuzukiDaishi/sequencer/tree/main/crates/sequencer">本体</a>、<a href="https://github.com/SuzukiDaishi/sequencer/tree/main/crates/sequencer-dsp">解析</a>、<a href="./studio/">ブラウザのデモ</a>を実行できます。以下は当初の設計・合格基準です。配置や呼び出し方が一部異なります。実行中の処理は <code>engine.rs</code>、譜面は <code>sequence.rs</code>、遷移は <code>arrangement.rs</code> にまとめています。<a href="#formal">形式検証の対象</a>と<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/sequencer/tests/engine.rs">統合テスト</a>も確認できます。</div>
   <h3>最初のリリースに含める範囲</h3>
   <p><strong>段階 01〜04 を初版の範囲とします。</strong> モノラルとステレオの PCM、文字列と配列の譜面、トラックごとの時計、一括と連続出力を提供します。05 と 06 で入出力と外部制御を広げます。07 の素材解析は 01 の入力形式が決まれば独立して進められます。08 の<a href="#interactive-music">インタラクティブミュージック</a>は 06 の外部制御を利用します。</p>
   <ol class="flow">
@@ -3164,7 +3174,7 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 
   <h3 id="release-checks">初版を完成と判断する条件</h3>
   <ol>
-    <li><strong>実装を直接検証する。</strong> <a href="#formal">既存の Kani 検証</a>を維持し、本体を作った段階から <code>cargo kani -p sequencer</code> も CI に加えます。教材から移す <code>LoopPlan</code>、<code>window</code>、<code>scheduled_frame</code>、<code>Layout</code> は本体の実装に対して同じ性質を検証します。新しい時計では、予約済み・発音済みの状態遷移と区間の分割で同じ候補を二度消費しないことを優先します。</li>
+    <li><strong>実装を直接検証する。</strong> <a href="#formal">既存の Kani 検証</a>を維持し、本体と DSP の <code>cargo kani</code> も CI で実行します。教材から移す <code>LoopPlan</code>、<code>window</code>、<code>scheduled_frame</code>、<code>Layout</code> は本体の実装に対して同じ性質を検証します。新しい時計では、予約済み・発音済みの状態遷移と区間の分割で同じ候補を二度消費しないことを優先します。</li>
     <li><strong>証明の範囲を残す。</strong> 整数の範囲、配列長、ループ展開数と根拠を記録し、境界の到達も確認します。反例、展開不足、未解決、対象の実行漏れが残ったら該当段階を完了にしません。教材の成功件数を本体の保証には数えません。</li>
     <li><strong>実際の利用経路をつなぐ。</strong> 01〜04 の判定項目と <code>cargo test -p sequencer --no-default-features</code> を通します。外部から使うコード例、任意のクロージャを含む演奏、実機の処理時間は個別に確認します。同じビルド・素材・初期状態・シード・操作時刻で、ブロック長だけを変えた場合の PCM と発音ログを完全一致で照合します。</li>
     <li><strong>負荷と制限を明記する。</strong> 測定した機器、レート、ブロック長、同時発音数、最大処理時間、枠不足の件数を記録します。48 kHz・256 フレームなら 1 回の期限は約 5.33 ms。対応を表明する条件で期限超過や意図しない欠落があれば、原因を直すか対応範囲を見直します。</li>
