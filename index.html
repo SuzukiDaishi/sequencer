@@ -258,6 +258,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#example"><span>08</span>動かせる Rust コード</a>
   <a href="#testing"><span>09</span>検証と設計課題</a>
   <a href="#dsp"><span>10</span>オフライン DSP</a>
+  <a href="#bpm-estimation" class="sub"><span>→</span>BPM と拍位置の推定</a>
 </nav>
 </aside>
 <main>
@@ -698,7 +699,7 @@ fn clip(pcm: &amp;Arc&lt;[f32]&gt;, rate: u32, r: Range&lt;usize&gt;) -&gt; Opti
 }</code></pre></div>
   <p><code>Arc::clone</code> で共有するのは読み取り専用データです。PCM 本体を区間ごとに複製せず、呼び出し側が元の参照を手放しても波形を保持できます。短い区間しか使わない場合も元の録音全体がメモリに残る点には注意が必要です。</p>
   <h3>読み込み・分割で決めること</h3>
-  <p>単音の自動検出、自然なループ位置の探索、基準音程の推定は<a href="#dsp">第 10 章の独立した解析機能</a>として設計します。</p>
+  <p>単音の自動検出、自然なループ位置の探索、基準音程の推定、<a href="#bpm-estimation">BPM と拍位置の推定</a>は<a href="#dsp">第 10 章の独立した解析機能</a>として設計します。</p>
   <ol>
     <li><strong>WAV の解釈。</strong> チャンネル数、レート、整数か浮動小数点かを確認します。符号付き 16 ビットなら <code>sample as f32 / 32768.0</code> で正規化できます。圧縮形式など未対応の入力は形式を示して返します。</li>
     <li><strong>チャンネルの扱い。</strong> ステレオの交互配置なら、フレーム <code>i</code> の左右は配列の <code>2*i</code> と <code>2*i+1</code>。逆再生は左右を一組で行います。モノラル化する場合は左右の平均を取るなど、変換方針を明示します。</li>
@@ -710,6 +711,7 @@ fn clip(pcm: &amp;Arc&lt;[f32]&gt;, rate: u32, r: Range&lt;usize&gt;) -&gt; Opti
   <span class="chapter">05 &nbsp; / &nbsp; TIMING</span>
   <h2>拍を出力フレームに変換する</h2>
   <p>BPM はここでは 1 分間あたりの四分音符の数です。4/4 拍子では 1 小節に四分音符が 4 個あり、16 等分すると 1 拍に 4 ステップ入ります。</p>
+  <p>録音のテンポが分からない場合は、<a href="#bpm-estimation">オフライン DSP で BPM と拍位置を推定</a>し、確認した値を初期テンポに使えます。</p>
   <div class="snippet"><div class="codehead"><span>120 BPM · 4/4 · 16 分割 · 48 kHz</span></div>
 <pre>1 拍の秒数       = 60 / 120             = 0.5 秒
 1 小節の秒数     = 0.5 × 4              = 2 秒
@@ -1745,12 +1747,13 @@ mod tests {
   <span class="chapter">10 &nbsp; / &nbsp; OFFLINE DSP</span>
   <h2>長い録音から、繰り返し使える音を作る</h2>
   <p>ピアノの単音を順に弾いた録音から、1 音ずつ取り出す。音の高さを調べ、鍵盤を押している間だけ自然に伸ばせる区間を見つける。こうした解析は素材を読み込むときに一度行い、結果を保存します。</p>
-  <div class="callout warn"><strong>拡張設計・未実装。</strong> ここでの優先順位は、切り出した音の自然さと音程の精度です。方式の選定は実録音で比較してから行います。第 1 章のデモはこの解析を実行しません。</div>
+  <p>ドラムループや演奏の録音なら、<a href="#bpm-estimation">BPM と拍位置</a>を調べて、シーケンサーのテンポや拍ごとの切り出しに使えます。</p>
+  <div class="callout warn"><strong>拡張設計・未実装。</strong> 切り出した音の自然さと、音程・テンポ・拍位置の精度を優先します。方式の選定は実録音で比較してから行います。第 1 章のデモはこの解析を実行しません。</div>
   <ol class="flow">
     <li><b>入力</b>長い WAV や手持ちの PCM</li>
-    <li><b>オフライン解析</b>切断位置・音程・ループ候補</li>
+    <li><b>オフライン解析</b>切断位置・音程・ループ・BPM・拍位置</li>
     <li><b>確認と保存</b>候補を試聴して採用、手直し</li>
-    <li><b>演奏</b>保存した区間を Tone として再利用</li>
+    <li><b>演奏</b>保存した区間やテンポを再利用</li>
   </ol>
   <h3>本体との境界</h3>
   <p>同じリポジトリに任意の解析クレート <code>sequencer-dsp</code> を置く案です。入力は PCM、レート、チャンネル数と配置。出力は元の音声に対するフレーム位置と推定値です。解析側からもシーケンサーの時計やトラックを要求しません。</p>
@@ -1758,7 +1761,7 @@ mod tests {
     <thead><tr><th>担当</th><th>受け持つ処理</th></tr></thead>
     <tbody>
       <tr><td>シーケンサー本体</td><td>指定済みの区間を読み、発音時刻に合わせて音を重ね、<a href="#output">出力 PCM</a> を作ります。解析モデルの読み込みは不要です。</td></tr>
-      <tr><td>解析クレート</td><td>区間分割、境界の調整、基準音程の推定、ループ候補の採点を個別に提供します。WAV のデコードは既存の入力経路を利用できます。</td></tr>
+      <tr><td>解析クレート</td><td>区間分割、境界の調整、基準音程の推定、ループ候補の採点、BPM と拍位置の推定を個別に提供します。WAV のデコードは既存の入力経路を利用できます。</td></tr>
       <tr><td>アプリ・再生用の型</td><td>候補を試聴して決定し、素材と解析結果を対応付けます。決めたループ区間をたどるのは再生側です。ループの探索は行いません。</td></tr>
     </tbody>
   </table></div>
@@ -1825,8 +1828,71 @@ mod tests {
     <li><strong>ループ</strong>　複数周の継ぎ目の段差と、試聴時のクリック・周期的な音量変化を評価します。上位候補の採用率と手修正にかかった時間を記録します。</li>
   </ul>
 
-  <h3 id="analysis-cache">10.4　解析結果を保存し、必要なときだけ読み込む</h3>
-  <p>素材ごとに解析結果を別ファイルへ保存する案です。位置は元の PCM 上の絶対フレーム番号、区間は終端を含まない範囲に統一します。下は 48 kHz のモノラル素材から 1 音を選んだ架空の例です。</p>
+  <h3 id="bpm-estimation">10.4　録音から BPM と拍位置を推定する</h3>
+  <p>テンポが 120 BPM だと分かれば、拍の間隔は 0.5 秒です。録音の冒頭に 125 ms の余白があれば、先頭から 0.5 秒ごとに切ると毎回 125 ms ずれます。そこで <code>sequencer-dsp</code> は、<strong>BPM と、その解釈に対応する拍位置の列</strong>を組にして候補を返します。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · PCM を借りて解析し、確認した候補を使う</span><button data-copy="tempoCode">コピー</button></div>
+<pre><code id="tempoCode">// モノラルの PCM と素材のサンプルレートを渡す
+let candidates = sequencer_dsp::estimate_tempo(&amp;pcm, sample_rate)?;
+
+// アプリで試聴して決めた候補番号を使う
+let tempo = candidates.get(confirmed_index).ok_or("テンポを確認してください")?;
+let song = Sequencer::new(48_000, tempo.bpm)?;
+
+// 元の素材を、隣り合う拍の間で切り出す
+let sample = Sample::mono(pcm, sample_rate)?;
+let mut slices = Vec::new();
+for pair in tempo.beat_frames.windows(2) {
+    let clip = sample.clip(pair[0]..pair[1])?;
+    slices.push(clip);
+}</code></pre></div>
+  <p>推定だけなら最初の 1 行で完結します。拍位置は元の PCM の先頭を 0 とするフレーム番号です。出力レートが異なっても、素材の切り出しには元の位置を使います。この例は両端の拍が分かる区間だけを取り出します。最初の拍より前と最後の拍以降は、必要なら別に残します。</p>
+  <figure class="sheet" id="tempoFigure">
+    <div class="fig">TEMPO &nbsp; / &nbsp; 同じ 2 秒間を別の速さで数える</div>
+    <div class="switches" role="group" aria-label="比較するテンポ" style="margin-top:14px">
+      <button data-tempo="60" aria-pressed="false">60 BPM</button>
+      <button data-tempo="120" aria-pressed="true">120 BPM</button>
+      <button data-tempo="240" aria-pressed="false">240 BPM</button>
+    </div>
+    <svg class="envelope" viewBox="0 0 520 112" role="img" aria-label="上段は強弱のある打音、下段は選択したテンポで数えた拍。どの候補でも最初の拍は 125 ms。">
+      <path d="M20 51H500 M20 69H500" fill="none" stroke="#b3c6bf"/>
+      <path d="M50 51V8 M110 51V35 M170 51V18 M230 51V35 M290 51V8 M350 51V35 M410 51V18 M470 51V35" stroke="#ad4a21" stroke-width="10"/>
+      <path id="tempoMarks" d="M50 69v18 M170 69v18 M290 69v18 M410 69v18" stroke="#086656" stroke-width="6"/>
+      <g font-size="15" fill="#233938" text-anchor="middle">
+        <text x="20" y="108">0</text><text x="140" y="108">0.5</text><text x="260" y="108">1</text><text x="380" y="108">1.5</text><text x="495" y="108">2 s</text>
+      </g>
+    </svg>
+    <p id="tempoReadout" aria-live="polite">120 BPM では 500 ms ごとに 4 拍。拍位置は 125、625、1,125、1,625 ms です。</p>
+    <figcaption>上段の打音は 250 ms 間隔です。下段の拍を切り替えると、強い打音だけを拾うか、細かい打音まで拍と数えるかを比較できます。図は候補の読み方を示す計算例です。</figcaption>
+  </figure>
+  <h4>候補を求める手順</h4>
+  <ol>
+    <li><a href="#slicing">切り出しに使う立ち上がりの強さ</a>を時間順に並べ、短い区間ごとに自己相関を求めます。繰り返しの間隔が素材上で D フレームなら、候補は <code>60 × 素材レート / D</code> BPM です。48 kHz で 24,000 フレームなら 120 BPM です。</li>
+    <li>半分・倍のテンポも調べます。各候補について、強い立ち上がりとの一致と拍間隔の安定性を両立する拍列を動的計画法で探します。解析窓の位置と時間刻みを考慮し、結果を元の PCM のフレーム番号に戻します。</li>
+    <li>候補を適合度順に並べ、近い評価なら複数残します。最初に検出した拍が小節の 1 拍目とは限りません。小節に合わせる場合は、アプリで拍子と小節の頭を確認します。</li>
+  </ol>
+  <div class="tbl"><table>
+    <thead><tr><th>素材</th><th>結果の扱い</th></tr></thead>
+    <tbody>
+      <tr><td>一定テンポのループ</td><td>確認した BPM を曲の初期値に使えます。元の波形の速度や音程、既存の曲のテンポは自動で変えません。</td></tr>
+      <tr><td>テンポの揺れる生演奏</td><td>全体の BPM は目安です。切り出しには実際に追跡した拍位置を使います。区間ごとのテンポを曲へ反映する場合は、<a href="#automation">テンポ変更</a>として別に指定します。</td></tr>
+      <tr><td>無音・単発音・周期が不明な素材</td><td>根拠が足りない場合は空の候補列を返します。手入力や範囲の選び直しができます。レートが 0 など入力自体が不正な場合はエラーです。</td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>検証方針。</strong> 正解の拍位置が分かる素材で、BPM の相対誤差、半分・倍の取り違え、拍位置のずれと検出漏れを別々に測ります。冒頭に無音を足したときに、BPM を保ったまま拍位置だけが移ることも確認します。</p>
+
+  <h3 id="analysis-cache">10.5　解析結果を保存し、必要なときだけ読み込む</h3>
+  <p>テンポは録音全体または指定した解析区間にひも付けます。推定候補と手で選んだ結果は別々に保存します。以下は上の図で 120 BPM を選んだ場合の抜粋です。先頭の拍は 48 kHz × 0.125 秒で 6,000 フレームです。</p>
+  <div class="snippet"><div class="codehead"><span>JSON 案 · 確認済みのテンポと拍位置</span><button data-copy="tempoJson">コピー</button></div>
+<pre><code id="tempoJson">{
+  "source": { "id": "drum-loop-01", "rate": 48000, "channels": 1 },
+  "tempo": {
+    "range": [0, 96000],
+    "bpm": 120.0,
+    "beat_frames": [6000, 30000, 54000, 78000],
+    "reviewed": true
+  }
+}</code></pre></div>
+  <p>素材ごとに解析結果を別ファイルへ保存する案です。BPM は有限の正の値、拍位置は解析区間内の昇順で重複のない絶対フレーム番号とします。区間は終端を含まない範囲に統一します。下は 48 kHz のモノラル素材から 1 音を選んだ架空の例です。</p>
   <div class="snippet"><div class="codehead"><span>JSON 案 · 1 音の解析結果</span><button data-copy="analysisJson">コピー</button></div>
 <pre><code id="analysisJson">{
   "schema": 1,
@@ -1856,6 +1922,7 @@ song.track(tone, "x... .... .... ....")?;</code></pre></div>
   <ul>
     <li>librosa の <a href="https://librosa.org/doc/0.11.0/generated/librosa.onset.onset_strength.html">onset_strength</a>、<a href="https://librosa.org/doc/0.11.0/generated/librosa.onset.onset_backtrack.html">onset_backtrack</a>、<a href="https://librosa.org/doc/0.11.0/generated/librosa.zero_crossings.html">zero_crossings</a></li>
     <li>librosa の <a href="https://librosa.org/doc/0.11.0/generated/librosa.yin.html">YIN</a> と <a href="https://librosa.org/doc/0.11.0/generated/librosa.pyin.html">pYIN</a> の実装解説・原論文情報</li>
+    <li>librosa の <a href="https://librosa.org/doc/0.11.0/generated/librosa.feature.tempo.html">テンポ推定</a>と<a href="https://librosa.org/doc/0.11.0/generated/librosa.beat.beat_track.html">動的計画法による拍追跡</a></li>
     <li><a href="https://pypi.org/project/crepe/0.0.16/">CREPE の配布資料</a> と <a href="https://arxiv.org/abs/1802.06182">原論文</a></li>
   </ul>
 </section>
@@ -2167,6 +2234,17 @@ function setCurrent() {
         else link.removeAttribute("aria-current");
     }
 }
+const tempoButtons = document.querySelectorAll("#tempoFigure [data-tempo]");
+tempoButtons.forEach(button => button.onclick = () => {
+    const bpm = Number(button.dataset.tempo);
+    const interval = 60000 / bpm;
+    const beats = [];
+    for (let ms = 125; ms < 2000; ms += interval) beats.push(ms);
+    $("tempoMarks").setAttribute("d", beats.map(ms => `M${20 + ms * 0.24} 69v18`).join(" "));
+    const times = beats.map(ms => ms.toLocaleString("ja-JP")).join("、");
+    $("tempoReadout").textContent = `${bpm} BPM では ${interval.toLocaleString("ja-JP")} ms ごとに ${beats.length} 拍。拍位置は ${times} ms です。`;
+    tempoButtons.forEach(item => item.setAttribute("aria-pressed", item === button));
+});
 const choices = document.querySelectorAll("#recipes button");
 function showRecipe(selected) {
     for (const button of choices) {

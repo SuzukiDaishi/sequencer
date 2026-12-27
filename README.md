@@ -13,6 +13,7 @@
 - [イベントの受信と Tone の再生状態](https://suzukidaishi.github.io/sequencer/#monitor)
 - [将来の動的ミックスと HDR の検討](https://suzukidaishi.github.io/sequencer/#dynamic-mix)
 - [オフライン DSP・ループ探索・基準音程の推定](https://suzukidaishi.github.io/sequencer/#dsp)
+- [録音から BPM と拍位置を推定する](https://suzukidaishi.github.io/sequencer/#bpm-estimation)
 - [波形の入力と音の選び方](https://suzukidaishi.github.io/sequencer/#input)
 - [タイミング、確率、リズムの入れ子](https://suzukidaishi.github.io/sequencer/#sequences)
 - [フェード、速度、ピッチ、BPM の変更](https://suzukidaishi.github.io/sequencer/#automation)
@@ -96,9 +97,13 @@ Rust から音声波形を並べ、再生しながら鳴り方を変えられる
 
 ランダムに切る場合は、同じ結果を再現するために分割位置を保存できると便利。再生のたびに切り直す使い方も含め、いつ分割するかは今後検討する。
 
+### BPM と拍位置の推定
+
+録音からテンポを調べるときは、`sequencer_dsp::estimate_tempo(&pcm, sample_rate)?` で BPM と元の PCM 上の拍位置を候補ごとに受け取る。半分・倍のテンポも比較してから、採用した BPM を曲の初期値に使う。冒頭に無音がある素材やテンポが揺れる演奏は、切り出しに実際の拍位置を使う。無音や単発音で周期が分からない場合は候補を空にする。
+
 ### Rust での構成案
 
-同じリポジトリで管理しながら、必要な機能だけを選べるようにする。WAV 読み込みは任意機能とし、自動分割、ループ点の探索、基準音程の推定は同じ Cargo ワークスペースの独立したオフライン解析クレートに分ける案を採用する。解析結果は素材と対応付けて保存し、再生時に使い回す。
+同じリポジトリで管理しながら、必要な機能だけを選べるようにする。WAV 読み込みは任意機能とし、自動分割、ループ点の探索、基準音程の推定、BPM と拍位置の推定は同じ Cargo ワークスペースの独立したオフライン解析クレートに分ける案を採用する。解析結果は素材と対応付けて保存し、再生時に使い回す。
 
 **読み込みと分割を両方外した状態で、利用者が用意した PCM を鳴らせること**を確認する。ファイル形式に固有の型やデコーダーへの依存が、本体の利用に必要にならないようにする。
 
