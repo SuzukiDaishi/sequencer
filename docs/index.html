@@ -644,7 +644,8 @@ engine.render_to(&amp;mut io)?;</code></pre></div>
 
   <details id="channel-example">
     <summary>Rust で実際に 5.1ch の 2 フレームをステレオに変換する</summary>
-    <p>下の例は標準ライブラリだけで動きます。<code>channels.rs</code> として保存し、<code>rustc --edition=2021 channels.rs</code>、<code>./channels</code> の順に実行します。1 フレーム目は中央だけ、2 フレーム目は右側方と LFE に信号を入れます。振幅は有限で、計算結果が f32 に収まる例です。</p>
+    <p>下の例は標準ライブラリだけで動きます。<code>channels.rs</code> として保存し、<code>rustc --edition=2021 channels.rs</code>、<code>./channels</code> の順に実行します。1 フレーム目は中央だけ、2 フレーム目は右側方と LFE に信号を入れます。</p>
+    <p>この教材では異常値があっても出力を途中まで書き換えないよう、1 回目に変換結果を検査し、2 回目に書き込みます。実時間処理の試作では確保済みの作業領域に 1 回で変換し、異常時の無音化と処理時間も検証します。</p>
     <div class="snippet"><div class="codehead"><span>channels.rs · 行列とフレーム数の検証</span><button data-copy="channelMath">コピー</button></div>
 <pre><code id="channelMath">use std::f32::consts::FRAC_1_SQRT_2 as S;
 
@@ -659,10 +660,21 @@ fn convert&lt;const I: usize, const O: usize&gt;(
     if rows.iter().flatten().any(|k| !k.is_finite()) {
         return Err("invalid matrix");
     }
-    for (src, dst) in input.chunks_exact(I).zip(output.chunks_exact_mut(O)) {
-        for (y, row) in dst.iter_mut().zip(rows) {
-            *y = src.iter().zip(row).map(|(x, k)| x * k).sum();
-        }
+    if input.iter().any(|x| !x.is_finite()) {
+        return Err("invalid PCM");
+    }
+    let values = || input.chunks_exact(I).flat_map(|src| {
+        rows.iter().map(move |row| {
+            src.iter().zip(row)
+                .map(|(&amp;x, &amp;k)| f64::from(x) * f64::from(k))
+                .sum::&lt;f64&gt;() as f32
+        })
+    });
+    if values().any(|y| !y.is_finite()) {
+        return Err("output overflow");
+    }
+    for (dst, value) in output.iter_mut().zip(values()) {
+        *dst = value;
     }
     Ok(())
 }
@@ -931,10 +943,8 @@ song.track(kit, pattern)?;</code></pre></div>
   <details>
     <summary>同じ指定を Rust の配列で作る</summary>
     <div class="snippet"><div class="codehead"><span>Rust 案 · 選択中のマスを配列に変換</span><button data-copy="cueArray">コピー</button></div>
-<pre><code id="cueArray">use Cue::{Play, Reverse, Rest};
-
-let kit = Kit::new([('A', a), ('B', b), ('D', d)])?;
-let pattern = kit.steps([Play('A'), Reverse('B'), Rest, Play('D')])?;
+<pre><code id="cueArray">let kit = Kit::new([('A', a), ('B', b), ('D', d)])?;
+let pattern = kit.steps([Cue::Play('A'), Cue::Reverse('B'), Cue::Rest, Cue::Play('D')])?;
 song.track(kit, pattern)?;</code></pre></div>
     <p>文字列も配列も同じ譜面を作ります。名前付きの文字列では A〜Z の英大文字 1 個を名前にし、マスを半角空白で区切ります。<code>~</code> 単独、<code>~.</code>、未登録の名前、空の譜面はエラーです。休みだけの譜面は指定したマス数の休みになります。従来の <code>x...</code> はそのまま使えます。</p>
   </details>
@@ -944,6 +954,12 @@ song.track(kit, pattern)?;</code></pre></div>
     <li><strong>繰り返しは Grid と共通です。</strong> 1 周をトラックの 1 小節に収めます。<code>pattern.repeat(2)?</code> で 2 回に限定し、<a href="#track-loops">トラック全体のループ</a>にも組み込めます。確率で B を見送っても D の位置は動きません。</li>
   </ul>
   <p class="note"><a href="#contract-test">Rust 教材</a>で初期値の発音時刻と向きを確認できます。教材では 1 マスを 500 ms として計算します。本体の API 案では拍子と BPM から求めます。</p>
+  <details>
+    <summary>Kit を差し替えるときと、同じ名前を何度も鳴らすとき</summary>
+    <p>譜面に書いた A や B は名前で引きます。登録順は自由です。<code>A . ~B</code> を A しか登録していない Kit に渡すと、A が鳴る前に <code>step 2: unknown key B</code> を返します。エラーの位置は 0 始まりで、休みも数えます。準備後に独自のコードが作る未登録の名前は、その指示を処理する時点で初めて検出できます。</p>
+    <p>同じ名前は同じ Tone の状態を共有します。たとえば B に強・弱の交互再生を登録し、<code>~B . B</code> と書くと、最初の強い音だけが逆向きです。休みは抽選やカウンターを進めません。次は弱い音が順方向に鳴ります。</p>
+    <p>複数の音を重ねた B では、各波形に対して反転が 2 回なら元の向きになります。<code>~</code> は同時に出す通知の位置や回数を変えません。</p>
+  </details>
 </section>
 <section id="samples">
   <span class="chapter">04 &nbsp; / &nbsp; SAMPLE INPUT</span>
@@ -1731,6 +1747,7 @@ song.track(sample.speed(EaseIn)?, "x... .... x... ....")?;</code></pre></div>
 ./demo
 rustc --edition=2021 --test api_contract.rs -o checks
 ./checks</code></pre></div>
+  <p>教材の <code>kit.prepare(pattern.repeat(1)?, ms(500))?</code> は、実際に使う Kit と譜面の組み合わせを検査し、1 周分の発音規則を作ります。<code>repeat(2)?</code> で 2 周、<code>repeat</code> を外すと書き出す間は曲が続きます。2 周を最後まで記録するには <code>trace</code> の出力終端も 192,000 に変更します。本体の API 案では登録・準備時にこの検査を行います。</p>
   <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて二つの音を重ねたときの設定と、<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
   <p><code>trace</code> の最後の引数は、元の時刻を受け取り、移動量を符号付きフレーム数で返します。たとえば <code>trace(tone, rhythm, 6000, 128, 240, |_| -240)?</code> は一律 5 ms の前倒しです。曲頭の音は 0 に留まり、元の位置が 6,000 の音は 5,760 で出ます。書き出す範囲は補正後の時刻で判定します。<a href="#review">境界条件のレビューを見る</a>。</p>
   <p class="note">この教材は 48 kHz・整数ミリ秒・オフライン専用の小さな検証例です。拍の変換、実時間のキュー、実際の DSP、公開クレートは含みません。HTML 単体で読んでいる場合は <a href="https://github.com/SuzukiDaishi/sequencer/blob/main/docs/api_contract.rs">GitHub のソース</a>からも取得できます。音を出力する教材は<a href="#example">第 8 章</a>です。</p>
@@ -2148,12 +2165,17 @@ mod tests {
   <div class="tbl"><table>
     <thead><tr><th>再現条件</th><th>修正後の挙動</th></tr></thead>
     <tbody>
+      <tr><td>同じ譜面を別の Kit に渡す</td><td>発音する前に使う名前をすべて照合します。文字列は左から読み、記号と名前をその場で検査して最初の誤りを返します。</td></tr>
+      <tr><td>有限の譜面が終わった後も先読みする</td><td>最後の休みを含めて周回数を数え、指定回数の後は候補を作りません。教材では終了後に残る予約を時刻順に取り出し、空の区間を走査せずに終えます。</td></tr>
+      <tr><td>変換の途中で振幅があふれる</td><td><a href="#channel-example">チャンネル変換の教材</a>は f64 で積和を計算します。PCM や係数が非有限、または変換後の値が f32 の範囲を超える場合は出力を変更せずにエラーを返します。</td></tr>
+      <tr><td>試聴の準備が長引く</td><td>準備中はボタンでキャンセルできます。編集やページ移動で取り消した要求は、後で準備が完了しても再生しません。</td></tr>
       <tr><td>曲頭の音を 5 ms 早める</td><td><a href="#contract-test">発音順の教材</a>では符号付きの移動量を渡し、曲頭で止めます。先読み幅を超えた指定はエラーです。</td></tr>
       <tr><td>重ねた片方の Tone が設定を書き換える</td><td>各枝に独立した発音設定を渡します。範囲外の強さと、掛け合わせると無限大になるゲインも拒否します。</td></tr>
       <tr><td>正負の大きな PCM を補間する</td><td><a href="#readMono">補間の例</a>は中間値を f64 で計算します。最大振幅が逆符号の 2 点の中間は 0 です。</td></tr>
       <tr><td>試聴をやり直した後に前の要求が失敗する</td><td>古い失敗は新しい再生に干渉しません。開始に失敗した音源は接続を解除し、未開始の音源に停止を指示しません。</td></tr>
     </tbody>
   </table></div>
+  <p>名前付きの譜面では、<a href="#named-steps">試聴用の 4 マス</a>を基準に、A・B・D の順再生と逆再生、休みの 7 通りを各マスに指定しました。全 7⁴ = 2,401 通りを Rust で検査し、文字列と配列で同じ音、向き、休みになることを確かめます。ブラウザでは長い B の余韻、全休符、試聴の取り消し、生成コードのコンパイルも別途検査します。</p>
   <h4>最優先　先読みとループを両立させる</h4>
   <p>次は本体の実装時に通したい例です。48 kHz・120 BPM・4/4 の 1 小節を 2 周します。変更前の 2 周目の先頭は 96,000 フレームです。そこの音だけ 5 ms 早め、95,900 で曲を 60 BPM に変えます。別のトラックは 90 BPM・3/4 に固定します。</p>
   <ol class="flow">
@@ -2622,11 +2644,11 @@ function drawCues() {
     });
     $("cueReadout").textContent = cues.map(t => t === "." ? "休" : t.replace("~", "逆")).join(" → ");
     const bindings = "let kit = Kit::new([('A', a), ('B', b), ('D', d)])?;";
-    const items = cues.map(t => t === "." ? "Rest" :
-        (t.startsWith("~") ? "Reverse" : "Play") + "('" + t.at(-1) + "')");
+    const items = cues.map(t => t === "." ? "Cue::Rest" :
+        (t.startsWith("~") ? "Cue::Reverse" : "Cue::Play") + "('" + t.at(-1) + "')");
     $("cueCode").textContent = [bindings, 'let pattern = kit.pattern("' + cues.join(" ") + '")?;',
         "song.track(kit, pattern)?;"].join("\n");
-    $("cueArray").textContent = ["use Cue::{Play, Reverse, Rest};", "", bindings,
+    $("cueArray").textContent = [bindings,
         "let pattern = kit.steps([" + items.join(", ") + "])?;", "song.track(kit, pattern)?;"].join("\n");
     highlight($("cueCode"));
     highlight($("cueArray"));
@@ -2656,6 +2678,7 @@ function mark(step) {
 }
 function stop() {
     pending++;
+    if (preview) $(preview === "cues" ? "cueStatus" : "soundStatus").textContent = "";
     if (playing) {
         playing.onended = null;
         playing.stop();
@@ -2677,14 +2700,17 @@ async function play(kind = "bar") {
     }
     preview = kind;
     const named = kind === "cues";
+    const button = $(named ? "cuePlay" : "play");
     const status = $(named ? "cueStatus" : "soundStatus");
     const request = ++pending;
-    status.textContent = "";
+    button.textContent = "キャンセル";
+    status.textContent = "音声の準備中です。";
     let source;
     try {
         if (!audioContext || audioContext.state === "closed") audioContext = new AudioContext();
         await audioContext.resume();
         if (request !== pending) return;
+        status.textContent = "";
         const data = named ? mixCues() : mixBar();
         const buffer = audioContext.createBuffer(1, data.length, rate);
         buffer.copyToChannel(data,0);
@@ -2695,7 +2721,7 @@ async function play(kind = "bar") {
         const start = audioContext.currentTime;
         source.start(start);
         playing = source;
-        $(named ? "cuePlay" : "play").textContent = "■  停止";
+        button.textContent = "■  停止";
         const tick = () => {
             const elapsed = (audioContext.currentTime - start) * rate;
             if (named) {
@@ -2721,6 +2747,7 @@ async function play(kind = "bar") {
 }
 $("play").onclick = () => play();
 $("cuePlay").onclick = () => play("cues");
+window.addEventListener("pagehide", stop);
 $("toLog").onclick = () => { $("trace").open = true; };
 $("reset").onclick = () => {
     patterns = defaults.slice();

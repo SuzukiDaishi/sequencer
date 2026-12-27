@@ -44,7 +44,8 @@ class GuideTests(unittest.TestCase):
         page = self.page
         self.assertEqual(page.locator("#cueReadout").text_content(), "A → 逆B → 休 → D")
         self.assertIn('kit.pattern("A ~B . D")', page.locator("#cueCode").text_content())
-        self.assertIn("Play('A'), Reverse('B'), Rest, Play('D')", page.locator("#cueArray").text_content())
+        self.assertIn("Cue::Play('A'), Cue::Reverse('B'), Cue::Rest, Cue::Play('D')",
+                      page.locator("#cueArray").text_content())
         self.assertTrue(page.locator("#cueSteps button").nth(2).is_disabled())
         # 波形を先頭から全サンプル照合。休符も 24,000 フレームを使う。
         page.evaluate("""() => {
@@ -63,12 +64,68 @@ class GuideTests(unittest.TestCase):
         self.assertTrue(page.evaluate("""() => {
             const pcm = mixCues();
             return drum(1).every((x, i) => pcm[24000 + i] === Math.fround(x * .55)
-                && pcm[48000 + 6239 - i] === pcm[24000 + i]);
+                && pcm[48000 + cueSamples.B.length - 1 - i] === pcm[24000 + i]);
         }"""))
         page.locator("#cueSteps button").nth(2).click()
         self.assertIn('"D B B A"', page.locator("#cueCode").text_content())
         page.locator("#cueReset").click()
         self.assertEqual(page.locator("#cueReadout").text_content(), "A → 逆B → 休 → D")
+
+    def test_cue_tail_and_silence(self):
+        # 長い音を逆再生したとき、次の休符に入っても末尾まで再生する。
+        self.page.evaluate("""() => {
+            const long = new Float64Array(cueLength + 2);
+            long[0] = 1;
+            long[1] = 0.5;
+            cueSamples.B = long;
+            const pcm = mixCues();
+            const rest = 2 * cueLength;
+            if (pcm[rest] !== Math.fround(.275) || pcm[rest + 1] !== Math.fround(.55)
+                || pcm[rest + 2] !== 0) throw Error("tail lost");
+        }""")
+        for slot in self.page.locator("#cueSteps select").all():
+            slot.select_option(".")
+        self.assertTrue(self.page.evaluate("mixCues().every(x => x === 0)"))
+        self.assertIn('kit.pattern(". . . .")', self.page.locator("#cueCode").text_content())
+
+    def test_generated_cues_compile(self):
+        # 公開 API 案の song.track より前を、実際の教材と合わせてコンパイルする。
+        cases = []
+        for tokens in ["A ~B . D", ". . . .", "~B ~B ~B ~B", "D A B D"]:
+            self.page.evaluate("s => { cues = s.split(' '); drawCues(); }", tokens)
+            for code_id in ["cueCode", "cueArray"]:
+                code = self.page.locator("#" + code_id).text_content()
+                body = code.removesuffix("song.track(kit, pattern)?;")
+                cases.append(body + f'assert_eq!(pattern, kit.pattern("{tokens}")?);')
+        with tempfile.TemporaryDirectory() as tmp:
+            source = (DOCS / "api_contract.rs").read_text(encoding="utf-8")
+            path = Path(tmp) / "examples.rs"
+            path.write_text(source + """
+                #[test]
+                fn exported() -> Result<(), Box<dyn std::error::Error>> {
+                    let (a, b, d) = (Sample("A"), Sample("B"), Sample("D"));
+            """ + "\n".join(cases) + "\nOk(())\n}", encoding="utf-8")
+            compile_and_run(path.parent, path, "--test")
+
+    def test_cancel_while_waiting_for_audio(self):
+        self.page.evaluate("""async () => {
+            for (const cancel of ["toggle", "edit", "leave"]) {
+                let ready, attempted = false;
+                audioContext = {
+                    resume: () => new Promise(resolve => ready = resolve),
+                    createBuffer: () => { attempted = true; }
+                };
+                const request = play("cues");
+                if ($("cuePlay").textContent !== "キャンセル") throw Error("missing action");
+                if (cancel === "toggle") $("cuePlay").click();
+                if (cancel === "edit") $("cueFlip").click();
+                if (cancel === "leave") window.dispatchEvent(new Event("pagehide"));
+                ready();
+                await request;
+                if (preview || playing || attempted || $("cueStatus").textContent ||
+                    $("cuePlay").textContent !== "▶ 試聴") throw Error(cancel);
+            }
+        }""")
 
     def test_playback_race(self):
         # 先の resume が失敗しても、後から開始した音は止めない。
@@ -215,6 +272,19 @@ class GuideTests(unittest.TestCase):
                     rows[0][0] = f32::NAN;
                     assert!(convert(&stereo, &mut surround, &rows).is_err());
                     assert_eq!(surround, before);
+                }
+
+                #[test]
+                fn finite_outputs_or_no_writes() {
+                    let mut output = [9.0, 9.0];
+                    for bad in [f32::NAN, f32::INFINITY, f32::MAX] {
+                        assert!(convert(&[0., bad], &mut output, &[[2.]]).is_err());
+                        assert_eq!(output, [9., 9.]);
+                    }
+                    let mut mono = [0.0];
+                    convert(&[f32::MAX; 3], &mut mono, &[[1., 1., -1.]]).unwrap();
+                    assert_eq!(mono, [f32::MAX]);
+                    assert!(convert(&[], &mut mono, &[[]]).is_err());
                 }
             """, encoding="utf-8")
             compile_and_run(path.parent, path)
