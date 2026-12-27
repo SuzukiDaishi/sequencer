@@ -244,6 +244,8 @@ fn layer_isolates_direction_and_gain() {
     let mut error = None;
     pair.trigger(&mut TriggerContext {
         frame,
+        step_end: u64::MAX,
+        tail: Tail::Natural,
         reversed,
         hit: Hit::plain(1.0),
         gain: 1.0,
@@ -258,6 +260,42 @@ fn layer_isolates_direction_and_gain() {
     assert_eq!(log[1].level, 1.0);
     assert_eq!(log[0].reversed, reversed);
     assert_eq!(log[1].reversed, !reversed);
+}
+
+// 2 枝のうち明示した Natural は親の制限を受けない。最大 2 回の記録。
+#[kani::proof]
+#[kani::unwind(4)]
+fn tail_applies_only_to_the_bounded_voice() {
+    let (frame, step_end, fade): (u64, u64, bool) = kani::any();
+    let limit = if fade {
+        Tail::Fade(ms(8), Ease::SmoothStep)
+    } else {
+        Tail::Cut
+    };
+    let mut pair = Sample("free")
+        .tail(Tail::Natural)
+        .layer(Sample("short"))
+        .tail(limit);
+    let mut log = Vec::with_capacity(2);
+    let mut error = None;
+    pair.trigger(&mut TriggerContext {
+        frame,
+        step_end,
+        tail: Tail::Natural,
+        reversed: false,
+        hit: Hit::plain(1.0),
+        gain: 1.0,
+        log: &mut log,
+        error: &mut error,
+    });
+    assert!(error.is_none());
+    assert_eq!(log.len(), 1 + usize::from(frame < step_end));
+    assert_eq!(log[0].tail, Tail::Natural);
+    kani::cover!(frame == step_end && log.len() == 1, "late bounded voice");
+    if frame < step_end {
+        assert_eq!(log[1].step_end, step_end);
+        assert_eq!(log[1].tail, limit);
+    }
 }
 
 // 2 音の全時刻と任意のブロック境界で、安定整列と振り分けをまとめて検査する。

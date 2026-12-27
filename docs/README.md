@@ -7,6 +7,7 @@
 - [最初の一音と用途別のコード例](https://suzukidaishi.github.io/sequencer/#dx)
 - [実装計画と完了条件](https://suzukidaishi.github.io/sequencer/#implementation-plan)
 - [段階別の判定項目](https://suzukidaishi.github.io/sequencer/#acceptance)
+- [Step の終わり方を音ごとに選んで試聴する](https://suzukidaishi.github.io/sequencer/#tone-tail)
 - [A → 逆B → 休 → D を編集して試聴する](https://suzukidaishi.github.io/sequencer/#named-steps)
 - [Kani による形式検証と保証範囲](https://suzukidaishi.github.io/sequencer/#formal)
 - [実装前のレビューと教材で修正した問題](https://suzukidaishi.github.io/sequencer/#review)
@@ -50,9 +51,10 @@ python3 verification/verify.py
 [発音と譜面の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs) は `api_contract.rs` を、[音声処理の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs) は [チャンネル配置の教材](./layout.rs) と HTML に埋め込んだ Rust を使います。通常の教材をコンパイルする際には Kani は不要です。
 
 - 時刻補正は `u64` の元時刻と `i64` の補正量を記号変数にし、`i128` で書いた仕様と照合します。繰り返しや先読みの境界も型の上限まで含みます。
+- 余韻は、重ねた音ごとの終端の適用、再生長・フェード長、4 曲線の両端と範囲外のゲインを検証します。曲線内部の減衰は試聴用コードと WAV の実行テストで照合します。
 - 配置ごとの要素数は 6・7・8・12・24 本で計算し、オーバーフローも検証します。並べ替えは 5.1 の対応表を固定した 2 フレーム、独立した LFE の対応付けは 2 本のうち 1 本を LFE1 に固定した場合が対象です。
 - 予約の安定整列は 2 音、チャンネル変換の書き込みは 2 フレームに限定しています。実行可能な例の各検証関数に前提があり、任意長の演奏全体や公開 API 案は保証範囲に含みません。
-- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 25 件の成功と 12 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
+- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 28 件の成功と 16 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
 
 ## 教材とブラウザの動作確認
 
@@ -109,13 +111,25 @@ let pattern = kit.pattern("A ~B . D")?;
 song.track(kit, pattern)?;
 ```
 
-`~B` はこのマスの B だけを逆再生する。`.` は前の音の余韻を残し、1 マス進む。4/4・120 BPM の 1 小節では、0 秒に A、0.5 秒に逆 B、1 秒に休み、1.5 秒に D。並びを反転すると D → 休 → 逆B → A になる。
+`~B` はこのマスの B だけを逆再生する。`.` は新たな音を鳴らさず、1 マス進む。既定では前の音の余韻が残る。4/4・120 BPM の 1 小節では、0 秒に A、0.5 秒に逆 B、1 秒に休み、1.5 秒に D。並びを反転すると D → 休 → 逆B → A になる。
 
 配列でも `kit.steps([Cue::Play('A'), Cue::Reverse('B'), Cue::Rest, Cue::Play('D')])?` と書ける。名前と向きは発音ごとに持つため、同じ素材を順方向と逆方向の両方で使える。[ブラウザの試聴](https://suzukidaishi.github.io/sequencer/#named-steps)では 4 マスを編集できる。[Rust 教材](./api_contract.rs)では 1 マスを 500 ms に固定し、発音時刻と向きを記録する。
 
 譜面を別の Kit で鳴らす場合は、最初の発音前に名前が揃っているか確認する。たとえば `A . ~B` で B が未登録なら `step 2: unknown key B` を返す。教材の `kit.prepare(pattern.repeat(2)?, ms(500))?` は 2 周目の最後の休みまでを対象にする。書き出し範囲を長くしても 3 周目の音は入らない。
 
 テストでは 4 マスの 2,401 通りについて文字列と配列の結果を比較する。同じ名前の音を重ねた場合、先読みで発音順が入れ替わった場合、最後の音が遅れた場合の挙動も確認する。
+
+## Step を越えるときだけ余韻を切る
+
+```rust
+let short = snare.tail(Tail::Fade(ms(8), Ease::SmoothStep));
+let pair = short.layer(cymbal);
+```
+
+- 既定の `Tail::Natural` は休符や次の発音をまたいで素材の終わりまで鳴らす。一括出力の長さは変えない。
+- `Tail::Cut` は発音を作った Step の終端で切る。`Tail::Fade` はその直前に指定時間を使って消す。音がマスに収まれば追加の加工はしない。
+- 上の例ではスネアにだけ 8 ms のフェードが掛かる。音源に近い指定を優先するため、親の制限を外すときは子に `Tail::Natural` を明示する。
+- [発音ログの教材](./api_contract.rs)に元の Step 終端と設定を記録する。実際に PCM に適用する処理は[第 8 章](https://suzukidaishi.github.io/sequencer/#example)の `voice_window` と `gain` で確認できる。[イージングと境界の規則](https://suzukidaishi.github.io/sequencer/#tail-rules)も参照。
 
 ## トラックごとにテンポと分割数を変える
 

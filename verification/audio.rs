@@ -3,6 +3,45 @@ mod wav {
     include!("source.rs");
 
     #[kani::proof]
+    fn tails_bound_only_overhanging_audio() {
+        let (source, step, n): (usize, usize, usize) = kani::any();
+        let natural = voice_window(source, step, Tail::Natural);
+        let cut = voice_window(source, step, Tail::Cut);
+        let smooth = voice_window(source, step, Tail::Fade(n, Ease::SmoothStep));
+        assert_eq!((natural.frames, natural.fade), (source, 0));
+        assert_eq!((cut.frames, cut.fade), (source.min(step), 0));
+        assert_eq!(smooth.frames, source.min(step));
+        assert_eq!(smooth.fade, if step < source { n.min(step) } else { 0 });
+        assert!(smooth.fade <= smooth.frames);
+        kani::cover!(step == 1 && n > step && smooth.fade == 1, "one frame fade");
+        kani::cover!(source == step && n > 0 && smooth.fade == 0, "exact fit");
+    }
+
+    #[kani::proof]
+    fn gain_at_voice_boundaries() {
+        // 数値補間の内部を除き、全長・全位置でフェード両端と範囲外を検証。
+        let (frames, fade, i, curve): (usize, usize, usize, u8) = kani::any();
+        kani::assume(fade <= frames);
+        let ease = match curve {
+            0 => Ease::Linear,
+            1 => Ease::SmoothStep,
+            2 => Ease::EaseIn,
+            _ => Ease::EaseOut,
+        };
+        let voice = VoiceWindow { frames, fade, ease };
+        let first = frames - fade;
+        let last = frames.saturating_sub(1);
+        kani::assume(i <= first || i >= last);
+        let expected = if i >= frames || (fade > 0 && i == last) {
+            0.0
+        } else {
+            1.0
+        };
+        assert_eq!(voice.gain(i), expected);
+        kani::cover!(i == last && frames == 1 && fade == 1, "terminal zero");
+    }
+
+    #[kani::proof]
     fn rounding_keeps_every_step_in_its_bar() {
         let (bpm, step): (u8, u8) = kani::any();
         kani::assume((60..=180).contains(&bpm) && step <= 16);

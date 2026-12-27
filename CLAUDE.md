@@ -29,6 +29,7 @@ codegraph impact scheduled_frame --depth 1
 
 - `Tone` は何を発生させるか、`Sequence` は次のステップとその長さを決める。バッファの境界や先読みは `trace` 側で扱う。`tone_fn`、`generate`、`map_hits` と合成で表現できるかを先に検討する。
 - `A ~B . D` の反転はその発音だけに作用する。休符は時間を進め、発音回数を消費しない。`Some(Step::rest(...))` と列の終端 `None` を区別する。
+- `Tail::Natural` は素材の終わりまで鳴らす。`Cut` と `Fade` は元の Step を越える音にだけ適用する。時刻をずらしても譜面上の終端を保つ。`api_contract.rs` の発音ログ、HTML の `voiceWindow`、`#source` の `voice_window` とゲイン計算を合わせる。
 - `LoopMode::Forward` は先頭に戻る。`PingPong` は両端を 1 周に 1 回ずつ通る（`A B C D C B`）。トラックの方式は内側の反復を含む譜面全体に適用し、各発音の波形の向きは保つ。
 - 補正後の時刻で並べ、同時刻では生成順を保つ。出力区間は `[start, stop)`。曲頭より早い音は 0 に揃え、先読み幅を超える前倒しや時刻のオーバーフローはエラーにする。
 - `Layout` は役割と格納順、または独立した本数を表す。同じ本数から配置を推測しない。対応表は出力番号から入力番号を引く。LFE の番号とサブウーファーの台数は区別する。

@@ -51,6 +51,18 @@ rustc --edition=2021 docs/api_contract.rs -o "$workdir/demo"
 
 音をファイルで聴くには、[第 8 章](https://suzukidaishi.github.io/sequencer/#example)から別の教材 `render.rs` を保存してください。こちらは 3 トラックのドラム譜面から `bar.wav` を作ります。
 
+## Step を越える音の扱いを選ぶ
+
+[余韻を聴き比べる](https://suzukidaishi.github.io/sequencer/#tone-tail)では、1 音ずつ設定を変えられます。指定を省くと素材の終わりまで鳴ります。
+
+```rust
+let kick = kick.tail(Tail::Cut);
+let snare = snare.tail(Tail::Fade(ms(8), Ease::SmoothStep));
+let hat = hat.tail(Tail::Natural);
+```
+
+120 BPM・16 分割なら 1 マスは 125 ms です。この例でスネアがマスを越える場合、117 ms からフェードして次のマスまでに消えます。短い音はそのまま鳴ります。[境界の規則とイージング](https://suzukidaishi.github.io/sequencer/#tail-rules)を確認できます。設定は発音ログと、ブラウザで保存する `render.rs` にも反映されます。
+
 ## チャンネルの順序を合わせる
 
 [配置を編集するデモ](https://suzukidaishi.github.io/sequencer/#channel-routing)で「5.1 別順 → 5.1」を選ぶと、入力の `L C R SL SR LFE` を出力の `L R C LFE SL SR` に並べ替える対応表を確認できます。入力順と出力順は直接編集できます。

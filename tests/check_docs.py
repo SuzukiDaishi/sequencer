@@ -4,6 +4,7 @@ import itertools
 import math
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -439,6 +440,104 @@ class GuideTests(unittest.TestCase):
                 assert_eq!(read_mono(&[f32::MAX, -f32::MAX], 0.0), Some(f32::MAX));
             }""", encoding="utf-8")
             compile_and_run(path.parent, path)
+
+    def test_tail_modes(self):
+        page = self.page
+        page.locator("#reversePCM").check()
+        page.locator("#trace").evaluate("el => el.open = true")
+        held = page.locator("#log tr").nth(1).locator("td").last
+        self.assertEqual(held.text_content(), "Kick")
+        self.assertIn("55 ms", page.locator("#tailResult").text_content())
+        page.locator("[data-tail=Cut]").click()
+        self.assertEqual(held.text_content(), "—")
+        self.assertTrue(page.evaluate("""() => {
+            const cut = mixTail(), kick = drum(0).reverse();
+            return cut.every((x, i) => x === (i < 6000 ? Math.fround(kick[i] * .55) : 0));
+        }"""))
+        page.locator("[data-tail=Fade]").click()
+        self.assertIn("117 ms", page.locator("#tailResult").text_content())
+        for ease in ("Linear", "SmoothStep", "EaseIn", "EaseOut"):
+            page.locator("#tailEase").select_option(ease)
+            self.assertIn("Ease::" + ease, page.locator("#tailCode").text_content())
+            page.evaluate("""ease => {
+                const x = mixTail(), pcm = drum(0).reverse();
+                for (let i = 0; i < x.length; i++) {
+                    const t = Math.max(0, Math.min(1, (i - 5616) / 383));
+                    const gain = {Linear:1-t, SmoothStep:1-t*t*(3-2*t),
+                                  EaseIn:1-t*t, EaseOut:(1-t)**2}[ease];
+                    if (Math.abs(x[i] - pcm[i]*gain*.55) > 1e-7) throw Error(i);
+                }
+                if (x[5999] !== 0 || x[6000] !== 0) throw Error("late fade");
+            }""", ease)
+        page.locator("#tailFade").fill("200")
+        self.assertEqual(page.evaluate("voiceWindow(0, 0).fade"), 6000)
+        page.locator("#tailFade").fill("0")
+        self.assertEqual(page.evaluate("voiceGain(voiceWindow(0, 0), 5999)"), 1)
+        page.locator("#tailTrack").select_option("2")
+        page.locator("[data-tail=Fade]").click()
+        self.assertEqual(page.evaluate("voiceWindow(2, 0).fade"), 0)
+        page.locator("#reset").click()
+        self.assertEqual(held.text_content(), "Kick")
+        self.assertEqual(page.locator("#tailCode").text_content().count("Tail::Natural"), 3)
+
+    def test_tail_export(self):
+        # 端数の出る BPM と逆再生。1 本ずつ設定したゲインを WAV の全フレームと比較する。
+        page = self.page
+        page.locator("#bpm").fill("123")
+        page.locator("#reversePCM").check()
+        page.locator("#reverseSteps").check()
+        page.locator("[data-tail=Fade]").click()
+        page.locator("#tailFade").fill("40")
+        page.locator("#tailEase").select_option("EaseOut")
+        page.locator("#tailTrack").select_option("1")
+        page.locator("[data-tail=Cut]").click()
+        code = page.locator("#tailCode").text_content()
+        self.assertIn("Tail::Fade(ms(40), Ease::EaseOut)", code)
+        self.assertIn("snare.tail(Tail::Cut)", code)
+        layer = page.locator("#tailLayer").text_content()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            path = folder / "contract.rs"
+            source = (DOCS / "api_contract.rs").read_text(encoding="utf-8")
+            path.write_text(source + """
+                #[test]
+                fn exported_tail() {
+                    let (kick, snare, hat) = (Sample("k"), Sample("s"), Sample("h"));
+            """ + code + """
+                    let steps = generate(|_| Some(Step::hit(ms(125))));
+                    let log = trace(kick.layer(snare).layer(hat), steps, 6000, 128, 0, |_| 0).unwrap();
+                    assert_eq!(log[0].tail, Tail::Fade(ms(40), Ease::EaseOut));
+                    assert_eq!(log[1].tail, Tail::Cut);
+                    assert_eq!(log[2].tail, Tail::Natural);
+                }
+
+                #[test]
+                fn layered_tail() {
+                    let (kick, snare, cymbal) = (Sample("k"), Sample("s"), Sample("c"));
+            """ + layer + """
+                    let steps = generate(|_| Some(Step::hit(ms(125))));
+                    let log = trace(pair.layer(dry), steps, 6000, 128, 0, |_| 0).unwrap();
+                    assert_eq!(log[0].tail, Tail::Fade(ms(8), Ease::SmoothStep));
+                    assert_eq!(log[1].tail, Tail::Natural);
+                    assert_eq!(log[2].tail, Tail::Cut);
+                    let steps = generate(|_| Some(Step::hit(ms(125))));
+                    let short = snare.tail(Tail::Fade(ms(8), Ease::SmoothStep));
+                    let pair = short.layer(cymbal).tail(Tail::Cut);
+                    let log = trace(pair, steps, 6000, 128, 0, |_| 0).unwrap();
+                    assert_eq!(log[0].tail, Tail::Fade(ms(8), Ease::SmoothStep));
+                    assert_eq!(log[1].tail, Tail::Cut);
+                }
+            """, encoding="utf-8")
+            compile_and_run(folder, path, "--test")
+            path = folder / "render.rs"
+            path.write_text(page.locator("#source").text_content(), encoding="utf-8")
+            compile_and_run(folder, path)
+            with wave.open(str(folder / "bar.wav")) as wav:
+                n = wav.getnframes()
+                samples = struct.unpack(f"<{n}h", wav.readframes(n))
+            played = page.evaluate("Array.from(mixBar(), x => Math.round(x * 32767 / .55))")
+            self.assertEqual(len(played), n)
+            self.assertLessEqual(max(abs(a - b) for a, b in zip(samples, played)), 1)
 
     def test_wav(self):
         self.page.locator("#bpm").fill("123")
