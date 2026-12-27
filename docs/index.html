@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Rust で波形を並べるシーケンサーの設計資料。1 小節を編集・試聴し、同じ設定の Rust サンプルから WAV を出力する。">
+<title>Sequencer — 音声シーケンサーの設計と実践</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--ink:#172526;--muted:#506162;--border:#d6dfdb;--paper:#fcfcf8;--accent:#086656;--pale:#e4f2ec;--warm:#a44323;--mono:"SFMono-Regular",Consolas,"Liberation Mono",monospace;--bar:68px}
+*{box-sizing:border-box}
+html{scroll-padding-top:calc(var(--bar) + 24px);accent-color:var(--accent)}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.95 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",Meiryo,"Noto Sans CJK JP",sans-serif;overflow-wrap:anywhere}
+a{color:var(--accent);text-underline-offset:4px}
+button,.button,select{font:inherit;cursor:pointer;border:1px solid var(--border);border-radius:7px;color:inherit;background:white;padding:8px 13px;line-height:1.55;font-size:14px;font-weight:600;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+button:hover,.button:hover,select:hover{filter:brightness(.94)}
+:focus-visible{outline:3px solid #e7833c;outline-offset:3px}
+header{border-bottom:1px solid var(--border);background:var(--paper);position:sticky;top:0;z-index:9}
+.top,.layout{width:min(1220px,93%);margin:auto;display:flex}
+.top{height:var(--bar);align-items:center;gap:16px}
+.logo{font:700 23px/1 Arial,sans-serif;letter-spacing:-1px;display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+.top small{border-left:1px solid var(--border);padding-left:16px;color:var(--muted)}
+.top .right{margin-left:auto}
+.layout{align-items:flex-start;gap:clamp(34px,5vw,80px)}
+aside{position:sticky;top:calc(var(--bar) + 1px);padding:40px 24px 24px 0;border-right:1px solid var(--border);width:242px;flex-shrink:0;height:calc(100vh - var(--bar) - 1px);overflow:auto}
+nav a{display:flex;gap:13px;align-items:center;text-decoration:none;color:var(--muted);font-size:14px;font-weight:500;padding:8px 12px;border-radius:6px;margin:2px 0}
+nav a span{font:12px var(--mono);color:#6c817c}
+nav a[aria-current],nav a:hover{color:var(--accent);background:var(--pale);font-weight:bold}
+nav a[aria-current] span{color:inherit}
+.kicker,nav b,.chapter,.fig,.tag{font:bold 12px/1.5 var(--mono);letter-spacing:.1em;color:var(--accent)}
+nav b{display:block;margin:26px 12px 10px;color:#677673;font-size:11px}
+nav b:first-child{margin-top:0}
+#menu{display:none}
+main{min-width:0;flex:1;padding:44px 0 70px;max-width:896px}
+h1,h2,h3,h4,p{margin:0}
+h1,h2,h3,h4{line-height:1.45;text-wrap:balance}
+h1{font-size:clamp(30px,3.5vw,48px);letter-spacing:-.04em;margin:10px 0 14px}
+.lead{color:var(--muted);font-size:17px;max-width:45em}
+.kicker,.row,.tools,.stats,.caption,.codehead{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tag{color:var(--warm);background:#fbeadd;padding:3px 9px;border-radius:5px;letter-spacing:.04em}
+section+section{border-top:1px solid var(--border);margin-top:60px;padding-top:42px}
+.chapter{display:block;margin-bottom:7px}
+h2{font-size:clamp(24px,2.4vw,32px);letter-spacing:-.025em;margin-bottom:16px}
+h3{font-size:21px;margin:36px 0 10px}
+h4{font-size:17px;margin:18px 0 8px}
+p+p,p+ul,ul+p,ol+p{margin-top:12px}
+li+li{margin-top:6px}
+ul,ol{padding-left:1.45em}
+li::marker{color:var(--accent);font-weight:bold}
+small,.note,figcaption{font-size:14px;color:var(--muted);line-height:1.8}
+.note{margin-top:12px}
+figure,.callout,.tbl,.snippet,.pair,.flow{margin:22px 0}
+figcaption{margin-top:10px}
+.callout{border-left:4px solid var(--accent);background:#eef5f0;padding:17px 21px;border-radius:0 8px 8px 0}
+.callout strong{color:var(--accent)}
+.warn{background:#fbefe3;border-color:#bb562e}
+.warn strong{color:var(--warm)}
+.tbl{overflow:auto;border:1px solid var(--border);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:14px;line-height:1.8;background:white;text-align:left}
+th,td{vertical-align:top;padding:12px 15px;border-bottom:1px solid var(--border)}
+th{background:#edf2ee;font-weight:600;color:#405551}
+tr:last-child td{border:0}
+td:first-child{font-weight:600;min-width:8em}
+td code{font-size:.92em}
+details{border:1px solid var(--border);background:white;border-radius:10px;margin:22px 0;padding:13px 16px}
+summary{cursor:pointer;font-weight:bold;color:var(--accent)}
+details .tbl{margin:12px 0}
+#log td{font-variant-numeric:tabular-nums}
+#log tr.sounding td{background:#f0f8f3}
+.paper-only{display:none}
+code,pre,.mono,output{font-family:var(--mono);font-variant-numeric:tabular-nums}
+:not(pre)>code{font-size:.91em;background:#ebf0ec;color:#125246;padding:2px 5px;border-radius:4px}
+.snippet,.console{color:#eaf4f1;background:#172526;border:1px solid #263839;border-radius:12px;overflow:hidden}
+.codehead{padding:10px 18px;background:#203132;color:#c4d6d3;font:13px/1.6 var(--mono)}
+.codehead span{margin-right:auto}
+.codehead button,.console button:not(.hit,.play){background:#27393a;border:1px solid #506263;color:#e4eeeb;padding:6px 11px;font-size:13px}
+pre{padding:19px 22px;margin:0;overflow:auto;font-size:14px;line-height:1.8;tab-size:4;white-space:pre}
+pre.long{max-height:68vh}
+.cm{color:#a2b8b4}.kw{color:#ffb988}.str{color:#a9edd5}.num{color:#ddc0ff}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.pair>div,.sheet{padding:20px 22px;border:1px solid var(--border);background:white;border-radius:12px;min-width:0}
+.pair h4{margin:0 0 8px}
+.pair p{font-size:15px}
+.flow{display:flex;gap:20px;padding:0;list-style:none;counter-reset:flow}
+.flow li{flex:1;position:relative;background:white;border:1px solid var(--border);border-radius:9px;padding:14px;margin:0;font-size:14px;line-height:1.65}
+.flow li:before{counter-increment:flow;content:"0" counter(flow);font:12px var(--mono);color:var(--accent);display:block}
+.flow li+li:after{content:"→";position:absolute;left:-19px;top:42%;color:var(--accent)}
+.flow b{display:block;margin:6px 0}
+.console{padding:24px 26px;margin-top:28px;border-radius:15px;box-shadow:0 6px 12px #1725260a}
+.console .fig{color:#92cdb8;display:flex;gap:9px;align-items:center}
+.fig i{width:8px;height:8px;border-radius:50%;background:#78e3bc}
+.console .row{justify-content:space-between}
+.console .row small{font:12px var(--mono);color:#adbfbd}
+.console button:hover,.codehead button:hover{filter:brightness(1.18)}
+.play{background:#a3f1d2;border-color:#a3f1d2;color:#102522;min-width:115px}
+.grid{display:grid;grid-template-columns:104px repeat(16,minmax(0,1fr));margin:15px 0 22px;gap:6px;align-items:center}
+.beat{font:12px var(--mono);text-align:center;color:#b0c3bf;line-height:21px}
+.beat.down{font-weight:bold;color:white}
+.track{display:flex;align-items:center;gap:9px;font:bold 14px var(--mono)}
+.track svg{color:var(--tone);width:30px;height:24px}
+.hit{padding:0;border:1px solid #ffffff08;border-radius:5px;height:clamp(34px,3.25vw,46px);background:#2c3c3e;position:relative}
+.hit.down{background:#3b4e50}
+.hit[aria-pressed=true]{background:var(--tone);box-shadow:inset 0 -3px 0 #0001}
+.hit.live{outline:2px solid white;outline-offset:1px}
+.beat.live{background:#fcfcf8;color:var(--ink);border-radius:3px}
+.tools{padding-top:18px;border-top:1px solid #394d4e;gap:12px 18px;font-size:14px}
+.tools label,.slider{display:flex;align-items:center;gap:6px;cursor:pointer}
+.tools input{accent-color:#86e3bc;margin:0}
+.tools input[type=range]{max-width:110px}
+.tools input[type=checkbox]{width:16px;height:16px}
+.tools output{min-width:3ch;text-align:right;font-weight:bold}
+.tools .reset{margin-left:auto}
+.stats{gap:8px 21px;margin-top:16px;color:#bfceca;font-size:13px}
+.stats output{color:#fff;font-weight:bold}
+#soundStatus{color:#ffd4aa;font-size:14px}
+#patterns pre{padding:14px 20px}
+.switches{display:flex;gap:6px;flex-wrap:wrap}
+.switches button[aria-pressed=true]{background:var(--accent);color:white;border-color:var(--accent)}
+#wave{width:100%;height:auto;display:block;margin:22px 0 14px;background:#f2f5ef;border-radius:5px}
+.slider input{min-width:0;flex:1}
+.slider output{min-width:6ch;text-align:right}
+#ranges{display:flex;flex-wrap:wrap;gap:8px 22px;margin-top:15px;font-size:14px;color:var(--accent)}
+#source{white-space:pre}
+.primary{color:white;background:var(--accent);border:1px solid var(--accent)}
+#toast{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);font-size:14px;background:var(--ink);color:white;border-radius:8px;z-index:12}
+#toast:not(:empty){padding:10px 16px}
+footer{border-top:1px solid var(--border);margin-top:48px;padding-top:18px;display:flex;justify-content:space-between;font-size:14px}
+@media(max-width:1100px){
+aside{width:206px;padding-right:14px}nav a{gap:8px;font-size:13px;padding:8px}
+.grid{grid-template-columns:84px repeat(16,minmax(0,1fr));gap:4px}.track svg{width:21px}.console{padding:20px}
+.tools{gap:10px}.tools input[type=range]{width:68px}
+}
+@media(max-width:930px){
+:root{--bar:58px}#menu{display:flex}.top small{display:none}
+aside{display:none;position:fixed;z-index:8;width:100%;background:var(--paper);left:0;top:var(--bar);height:auto;max-height:calc(100dvh - var(--bar));box-shadow:0 15px 24px #0001;padding:22px}
+aside.open{display:block}nav b{margin-top:12px}
+main{padding-top:30px;max-width:100%}.layout{max-width:800px}.top{gap:10px}nav a{font-size:15px}
+}
+@media(max-width:670px){
+body{font-size:15px}.lead{font-size:15px}.logo{font-size:19px;gap:6px}.top button{padding:7px 10px;font-size:13px}
+h1{font-size:clamp(23px,6.7vw,33px)}h3{font-size:19px}
+.console{padding:15px 12px}.console .row small{font-size:10px}.grid{grid-template-columns:repeat(16,1fr);gap:4px 3px}
+.track{grid-column:1/-1;font-size:13px;gap:5px;margin-top:3px}.track svg{height:18px}.hit{height:34px;border-radius:3px}
+.beat{font-size:10px}.blank{display:none}.tools{gap:13px;font-size:13px}.tools .reset{margin:0}.tools input[type=range]{width:20vw}.stats{gap:6px 12px}
+.pair,.flow{display:flex;flex-direction:column}.flow li+li:after{content:"↓";left:23px;top:-23px}.flow li:before{display:inline;margin-right:10px}.flow b{display:inline;margin-right:10px}
+pre{font-size:13px;padding:15px}.sheet,.pair>div,.callout{padding:15px}
+th,td{padding:10px;font-size:13px}td:first-child{min-width:5em}
+.wide table{min-width:550px}.codehead{gap:7px;padding:10px 12px;flex-wrap:wrap}
+section+section{margin-top:36px;padding-top:30px}
+}
+@media(max-width:400px){.top{gap:5px}.top button{padding:6px 8px}.console .row small{display:none}.grid{gap:3px 2px}.hit{height:30px}.tools{gap:9px}}
+@media print{
+@page{margin:16mm}
+.paper-only{display:block}
+*{print-color-adjust:exact}
+body{background:white;font-size:10pt;line-height:1.7}
+header,aside,button:not(.hit),.tools,.switches,.slider,.noprint,#toast,footer{display:none!important}
+.layout,main{display:block;width:100%;max-width:none;padding:0}
+h1{font-size:22pt}h2{font-size:18pt}h3{font-size:14pt}h2,h3,h4,.chapter,.codehead{break-after:avoid}
+figure:not(.printlong),.pair,.callout,tr,.flow,.snippet:not(.printlong){break-inside:avoid}
+pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-size:8.5pt;line-height:1.45}
+.snippet,.codehead,.snippet span,.snippet code{background:white;color:#172526}
+.snippet,.tbl{overflow:visible}section+section{margin-top:24px;padding-top:20px}
+.wide table{min-width:0}th,td{font-size:9pt;padding:6px}a{color:inherit;text-decoration:none}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="top">
+  <a class="logo" href="#intro">
+    <svg width="33" height="33" viewBox="0 0 34 34" aria-hidden="true">
+      <rect width="34" height="34" rx="9" fill="#115e52"/>
+      <path d="M7 15v5m5-11v16m5-11v7m5-13v18m5-13v6" stroke="#a9f0d4" stroke-width="2.8" stroke-linecap="round"/>
+      <path d="M17 14v7" stroke="#ff9b64" stroke-width="2.8" stroke-linecap="round"/>
+    </svg>Sequencer
+  </a>
+  <small>開発者向け設計資料</small>
+  <button class="right" id="printing"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><path d="M4 5V1h8v4M4 12H1V5h14v7h-3M4 9h8v6H4zM11 7h2"/></svg>印刷 / PDF</button>
+  <button id="menu" aria-expanded="false" aria-controls="toc">目次</button>
+</div>
+</header>
+<div class="layout">
+<aside id="toc">
+<nav aria-label="資料の目次">
+  <b>GETTING STARTED</b>
+  <a href="#intro" aria-current="location"><span>01</span>1 小節を試す</a>
+  <a href="#flow"><span>02</span>発音までの流れ</a>
+  <a href="#patterns"><span>03</span>パターンの書き方</a>
+  <b>ENGINE DESIGN</b>
+  <a href="#samples"><span>04</span>波形の入力と分割</a>
+  <a href="#timing"><span>05</span>時間と発音位置</a>
+  <a href="#playback"><span>06</span>速度・音程・逆再生</a>
+  <a href="#integration"><span>07</span>Rust API と組み込み</a>
+  <b>HANDS-ON</b>
+  <a href="#example"><span>08</span>動かせる Rust コード</a>
+  <a href="#testing"><span>09</span>検証と設計課題</a>
+</nav>
+</aside>
+<main>
+<section id="intro">
+  <div class="kicker">01 &nbsp; / &nbsp; RUST LIBRARY <span class="tag">設計草案</span></div>
+  <h1>音声シーケンサーの設計</h1>
+  <p class="lead">手元の波形を、好きなタイミングで鳴らす。まずはドラムの 1 小節を編集して、短いパターンがどのように音声データになるのかを追ってみましょう。</p>
+  <noscript>試聴と編集には JavaScript が必要です。本文と第 8 章の初期設定のコードはそのまま読めます。</noscript>
+  <figure>
+    <div class="console">
+      <div class="row"><span class="fig"><i></i>STEP SEQUENCER</span><small>4/4 &nbsp; · &nbsp; 16 STEPS &nbsp; · &nbsp; 48 kHz</small></div>
+      <div class="grid" id="grid" role="group" aria-label="発音するステップの切り替え"></div>
+      <div class="tools">
+        <button class="play" id="play">▶&ensp; 1 小節再生</button>
+        <label><input id="bpm" type="range" min="60" max="180" value="120"><output for="bpm" id="bpmValue">120</output> BPM</label>
+        <label><input id="reverseSteps" type="checkbox">順序を反転</label>
+        <label><input id="reversePCM" type="checkbox">波形を反転</label>
+        <button class="reset" id="reset">初期化</button>
+      </div>
+      <div class="stats">
+        <span>1 小節&ensp;<output id="duration">2.000 s</output></span>
+        <span>1 ステップ&ensp;<output id="interval">125 ms</output></span>
+        <span>発音数&ensp;<output id="hits">12</output></span>
+        <span>出力&ensp;<output id="frames">96,000 frames</output></span>
+      </div>
+      <div class="paper-only" id="paperSettings"></div>
+      <div id="soundStatus" role="status"></div>
+    </div>
+    <figcaption>色の付いたマスで発音します。マスを押して音を増減し、二つの反転を別々に試せます。編集すると試聴は停止します。音量は小さめからお試しください。</figcaption>
+  </figure>
+  <div class="row noprint"><a class="button primary" href="#example">この設定の Rust コードを見る ↓</a><a class="button" href="#patterns">文字列・配列で見る</a><a class="button" id="toLog" href="#trace">発音時刻で見る</a></div>
+  <h3>この資料で扱う範囲</h3>
+  <p>目標は、開発者が自分のアプリに組み込める Rust ライブラリです。音源は PCM（各時点の振幅を数値として並べたデータ）です。専用の DAW 画面や MIDI の再生は当面の対象に含めません。</p>
+  <div class="pair">
+    <div><h4>今、試せること</h4><p>上の試聴はブラウザ内の JavaScript で合成します。<a href="#example">第 8 章</a>の独立した Rust サンプルは同じ設定で WAV を保存します。どちらも外部音源は不要です。</p></div>
+    <div><h4>これから設計すること</h4><p>ライブラリ本体の公開 API、WAV 読み込み、分割処理、再生中の変更や音程処理は設計案です。各章の例は、明記したものを除き初期パターンを基準にします。</p></div>
+  </div>
+</section>
+<section id="flow">
+  <span class="chapter">02 &nbsp; / &nbsp; SIGNAL FLOW</span>
+  <h2>マスを一つ押すと、何が起きるか</h2>
+  <p>キックの行でステップ 8 をオンにすると、「3 拍目の頭でキックを鳴らす」という指示が増えます。その場で波形をコピーする必要はありません。再生するときに、発音位置と参照先の音を組み合わせます。</p>
+  <ol class="flow">
+    <li><b>素材を用意</b>キックの PCM<br>8,640 フレーム</li>
+    <li><b>位置を指定</b>ステップ 8<br>全 16 分割</li>
+    <li><b>時刻に変換</b>1.000 秒後<br>フレーム 48,000</li>
+    <li><b>音を重ねる</b>ハイハットと加算<br>出力 PCM へ</li>
+  </ol>
+  <p class="note">前提は 4/4 拍子、120 BPM、48 kHz、順方向。位置はすべて 0 始まりです。1 フレームは同じ時刻の全チャンネル分の値をまとめた単位です。</p>
+  <h3>最初の 1 秒を追う</h3>
+  <div class="tbl wide"><table>
+    <thead><tr><th>ステップ</th><th>通過時刻</th><th>出力フレーム</th><th>その時点で始める処理</th></tr></thead>
+    <tbody>
+      <tr><td>0・1 拍目</td><td>0 ms</td><td>0</td><td>キックとハイハットを同時に開始。</td></tr>
+      <tr><td>1</td><td>125 ms</td><td>6,000</td><td>新規発音なし。180 ms のキックはあと 55 ms 続く。</td></tr>
+      <tr><td>2</td><td>250 ms</td><td>12,000</td><td>ハイハットを先頭から再生。</td></tr>
+      <tr><td>4・2 拍目</td><td>500 ms</td><td>24,000</td><td>スネアとハイハットを同時に開始。</td></tr>
+      <tr><td>6</td><td>750 ms</td><td>36,000</td><td>ハイハットをもう一度開始。</td></tr>
+      <tr><td>8・3 拍目</td><td>1,000 ms</td><td>48,000</td><td>キックとハイハットを再び開始。</td></tr>
+    </tbody>
+  </table></div>
+  <p>同じ音を繰り返すときは、その波形を読む位置だけを発音ごとに持ちます。この「鳴っている音一つ分の状態」を <strong>ボイス</strong> と呼びます。短い間隔で連打して前の余韻が残っていても、別のボイスなら両方を重ねられます。</p>
+  <details id="trace">
+    <summary>編集中のパターンで 16 ステップの発音時刻を見る</summary>
+    <p class="note" id="logSettings"></p>
+    <div class="tbl wide"><table>
+      <thead><tr><th>譜面上の位置</th><th>時刻 (ms)</th><th>出力フレーム</th><th>新規発音</th><th>前から継続</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table></div>
+    <p class="note">上から時間順に表示します。「前から継続」は、そのステップの先頭で前の音の再生区間が残っている場合です。音量が小さくても、区間内なら表示します。<a href="#intro">パターンを編集する ↑</a></p>
+  </details>
+  <h3>二つの出力方法</h3>
+  <div class="pair">
+    <div><h4>ファイルに書き出す</h4><p>1 小節分の配列をゼロで埋め、各音を開始位置から足し込みます。最後に全体を 16 ビット整数へ変換し、WAV ヘッダーと一緒に保存します。第 8 章はこの方法です。</p></div>
+    <div><h4>アプリ内で再生する</h4><p>アプリが要求した数百フレームずつを生成します。ブロックの終わりで音が残っていたら、ボイスの読み取り位置を次の呼び出しへ引き継ぎます。第 5・7 章の設計案です。</p></div>
+  </div>
+</section>
+<section id="patterns">
+  <span class="chapter">03 &nbsp; / &nbsp; PATTERNS</span>
+  <h2>同じリズムを文字列と配列で書く</h2>
+  <p>1 行が 1 トラックです。文字列はリズムの形を目で追いたいとき、配列はコードから位置を計算したいときに使えます。下の表示は<a href="#intro">最初のグリッド</a>と連動します。</p>
+  <figure>
+    <div class="switches" role="group" aria-label="パターンの表示方法">
+      <button id="asString" aria-pressed="true">文字列</button>
+      <button id="asArray" aria-pressed="false">位置の配列</button>
+    </div>
+    <div class="snippet">
+      <div class="codehead"><span>Rust · 編集中のパターン</span><button data-copy="notation">コピー</button></div>
+      <pre><code id="notation">let kick  = "x... .... x... ....";
+let snare = ".... x... .... x...";
+let hat   = "x.x. x.x. x.x. x.x.";</code></pre>
+    </div>
+    <figcaption>ここは譜面上の位置を示します。再生方向を変えても、書いたパターン自体は変わりません。位置の配列には別途、小節の分割数が必要です。</figcaption>
+  </figure>
+  <div class="tbl"><table>
+    <thead><tr><th>記号</th><th>意味</th><th>ステップの進み方</th></tr></thead>
+    <tbody>
+      <tr><td><code>x</code></td><td>波形の再生を開始する</td><td>1 進む</td></tr>
+      <tr><td><code>.</code></td><td>新たに発音しない。余韻は続く</td><td>1 進む</td></tr>
+      <tr><td>半角空白</td><td>読みやすさのために挿入</td><td>進まない</td></tr>
+      <tr><td>その他</td><td>タブや全角空白も含め入力エラー</td><td>位置を示して中断</td></tr>
+    </tbody>
+  </table></div>
+  <h3>トラックに持たせる情報</h3>
+  <p>最初は「1 トラックに一つの音」で十分です。素材、分割数、発音位置を組にしておけば、音を差し替えてもリズムは維持できます。次の例では、入力を検証した後の形を表します。</p>
+  <div class="snippet"><div class="codehead"><span>Rust · データ構造案</span></div>
+<pre><code>struct Track {
+    sample_id: usize,  // 登録した波形への参照
+    steps: usize,      // 1 小節の分割数
+    hits: Vec&lt;usize&gt;,  // 昇順・重複なし
+}
+
+let kick = Track { sample_id: 0, steps: 16, hits: vec![0, 8] };
+let hat: Vec&lt;usize&gt; = (0..16).step_by(2).collect();</code></pre></div>
+  <p>配列を受け取る API では、範囲外の位置や重複を入力時に検出する案です。たとえば <code>[0, 16]</code> の 16 は次の小節の先頭です。黙って 0 に戻すと二重に発音しかねません。空の配列は、意図した無音のトラックとして扱えます。</p>
+  <div class="callout"><strong>拡張するなら</strong><br>1 行で複数のスライスを演奏するときは、各発音を <code>(位置, 素材 ID, 音量)</code> で記述する方法があります。単純な文字列から始めた利用者も同じ再生処理を使えるよう、両方を内部の発音イベントへ変換します。</div>
+</section>
+<section id="samples">
+  <span class="chapter">04 &nbsp; / &nbsp; SAMPLE INPUT</span>
+  <h2>手元の波形を使う。必要なら切り出す。</h2>
+  <p>ファイルを開く処理、切る場所を決める処理、指定された区間を鳴らす処理を個別に使える構成にします。すでに PCM を持つアプリは、デコーダーも分割アルゴリズムも使わずに済みます。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>入力素材</th><th>必要な準備</th><th>本体に渡すもの</th></tr></thead>
+    <tbody>
+      <tr><td>手元の PCM</td><td>レートとチャンネル数を確認</td><td>波形と全区間</td></tr>
+      <tr><td>単音の WAV</td><td>ファイルを読み、PCM に変換</td><td>波形と全区間</td></tr>
+      <tr><td>長い PCM</td><td>位置を直接指定するか、自動で分割</td><td>共通の波形と複数の区間</td></tr>
+      <tr><td>長い WAV</td><td>読み込み後に分割</td><td>共通の波形と複数の区間</td></tr>
+    </tbody>
+  </table></div>
+  <h3>2 秒の素材を 3 区間に分ける</h3>
+  <p>下の図は 48 kHz、全 96,000 フレームの模式波形です。区間の先頭を含め、終端を含めない <code>[start, end)</code> で表すと、隣り合う区間をつないでも境界の音が重複しません。</p>
+  <figure class="sheet">
+    <div class="row"><span class="fig">SLICE EDITOR</span><small>2.00 s &nbsp; / &nbsp; 48,000 Hz</small></div>
+    <svg id="wave" viewBox="0 0 800 155" role="img" aria-label="二つの切断位置で分けた三つの区間。数値は図の下に表示">
+      <defs><clipPath id="middle"><rect id="midCut" x="120" width="360" height="155"/></clipPath></defs>
+      <rect id="midBg" x="120" width="360" height="155" fill="#fce4cf"/>
+      <path id="signal" fill="#187266"/>
+      <use href="#signal" fill="#ba5626" clip-path="url(#middle)" style="filter:sepia(1) saturate(5) hue-rotate(332deg)"/>
+      <path id="cutLines" d="M120 0v155 M480 0v155" stroke="#ac4924" stroke-width="2"/>
+    </svg>
+    <label class="slider">境界 A / B <input type="range" id="cut1" min="5" max="115" value="30"><output for="cut1" id="t1">0.30 s</output></label>
+    <label class="slider">境界 B / C <input type="range" id="cut2" min="35" max="195" value="120"><output for="cut2" id="t2">1.20 s</output></label>
+    <div class="row noprint" style="margin-top:12px"><button id="random">ランダムに分割</button><button id="resetCuts">境界を戻す</button></div>
+    <div id="ranges" class="mono">A [0, 14400)　B [14400, 57600)　C [57600, 96000)</div>
+    <figcaption>境界は 10 ms 刻み、最短区間は 50 ms です。この図は区間の計算だけを試すもので、先頭の試聴と Rust サンプルには影響しません。</figcaption>
+  </figure>
+  <p>初期状態で B は 14,400 から 57,599 まで、長さは 43,200 フレーム（0.9 秒）です。B を逆再生する場合は 57,599 から読みます。57,600 は C の最初のフレームです。</p>
+  <div class="snippet"><div class="codehead"><span>Rust · 共有データと切り出し範囲の案</span></div>
+<pre><code>use std::ops::Range;
+use std::sync::Arc;
+
+struct Clip {
+    mono: Arc&lt;[f32]&gt;,
+    rate_hz: u32,
+    frames: Range&lt;usize&gt;,
+}
+
+fn clip(pcm: &amp;Arc&lt;[f32]&gt;, rate: u32, r: Range&lt;usize&gt;) -&gt; Option&lt;Clip&gt; {
+    if rate == 0 || r.start &gt;= r.end || r.end &gt; pcm.len() {
+        return None;
+    }
+    Some(Clip { mono: Arc::clone(pcm), rate_hz: rate, frames: r })
+}</code></pre></div>
+  <p><code>Arc::clone</code> で共有するのは読み取り専用データです。PCM 本体を区間ごとに複製せず、呼び出し側が元の参照を手放しても波形を保持できます。短い区間しか使わない場合も元の録音全体がメモリに残る点には注意が必要です。</p>
+  <h3>読み込み・分割で決めること</h3>
+  <ol>
+    <li><strong>WAV の解釈。</strong> チャンネル数、レート、整数か浮動小数点かを確認します。符号付き 16 ビットなら <code>sample as f32 / 32768.0</code> で正規化できます。圧縮形式など未対応の入力は形式を示して返します。</li>
+    <li><strong>チャンネルの扱い。</strong> ステレオの交互配置なら、フレーム <code>i</code> の左右は配列の <code>2*i</code> と <code>2*i+1</code>。逆再生は左右を一組で行います。モノラル化する場合は左右の平均を取るなど、変換方針を明示します。</li>
+    <li><strong>切断位置の選択。</strong> 手動指定、等分割、ランダム、音の立ち上がり検出が候補です。ランダムでは最短長を確保し、位置を昇順に保存します。素材の識別子とレートも記録すれば、後から同じ位置で再生できます。</li>
+    <li><strong>境界のノイズ。</strong> 波形が大きく跳ぶ境界はクリック音の原因になります。ゼロに近い位置へ寄せる方法は時刻がずれます。短いフェードは位置を保てますが、打音の立ち上がりを弱めるため長さを比較します。</li>
+  </ol>
+</section>
+<section id="timing">
+  <span class="chapter">05 &nbsp; / &nbsp; TIMING</span>
+  <h2>拍を出力フレームに変換する</h2>
+  <p>BPM はここでは 1 分間あたりの四分音符の数です。4/4 拍子では 1 小節に四分音符が 4 個あり、16 等分すると 1 拍に 4 ステップ入ります。</p>
+  <div class="snippet"><div class="codehead"><span>120 BPM · 4/4 · 16 分割 · 48 kHz</span></div>
+<pre>1 拍の秒数       = 60 / 120             = 0.5 秒
+1 小節の秒数     = 0.5 × 4              = 2 秒
+1 ステップの秒数 = 2 / 16               = 0.125 秒
+出力位置 (k)     = round(k × 0.125 × 48000)
+                 = k × 6000 フレーム</pre></div>
+  <p>分割数を変える場合は <code>round(k × 60 × 拍数 × 出力レート / (BPM × 分割数))</code> を使います。ここで拍数は四分音符換算です。たとえば 6/8 拍子の 1 小節は四分音符 3 個分です。</p>
+  <h3>丸め誤差を小節ごとにためない</h3>
+  <p>123 BPM では 1 ステップが約 5,853.659 フレームになります。毎回 5,854 を足すと 16 回後は 93,664。原点から 16 ステップ分を求めて最後に丸めると 93,659 です。ループでも通算ステップまたは端数を保持し、ずれの蓄積を防ぎます。</p>
+  <div class="callout"><strong>異なる分割数を同期する案</strong><br>同じ 2 秒間をキックは 16 等分、ハイハットは 12 等分すると、キックのステップ 4 とハイハットのステップ 3 はともに 0.5 秒の位置です。各トラックで小節の長さを共有し、発音位置を出力フレームに揃えると重ねられます。</div>
+  <h3>ブロックの途中で発音する場合</h3>
+  <p>アプリから 256 フレームずつ要求される例です。ステップ 4 の開始位置 24,000 は、23,808 から 24,063 までのブロック内にあります。開始位置との差は 192 なので、ブロックの末尾 64 フレームだけに新しい音を加えます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust · ブロック内の開始位置</span></div>
+<pre><code>fn offset(start: u64, len: usize, event: u64) -&gt; Option&lt;usize&gt; {
+    let i = usize::try_from(event.checked_sub(start)?).ok()?;
+    (i &lt; len).then_some(i)
+}
+
+assert_eq!(offset(23_808, 256, 24_000), Some(192));
+assert_eq!(offset(23_808, 256, 24_064), None); // 次のブロックへ</code></pre></div>
+  <p>すでに鳴っている音はブロックの先頭から継続します。今回の発音だけを境界位置から加え、読み進めた分を各ボイスに保存します。出力バッファの長さが変わっても、発音する絶対位置は変わりません。</p>
+  <h3>演奏中に 120 BPM から 60 BPM へ</h3>
+  <p>変更をステップ 4 の先頭で反映する案です。そこまでの 0.5 秒は確定済みとし、以後は変更点を新しい原点にします。発音中の波形は元の速さで続けます。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>位置</th><th>変更なし</th><th>ステップ 4 で変更</th></tr></thead>
+    <tbody>
+      <tr><td>4</td><td>0.500 秒</td><td>0.500 秒</td></tr>
+      <tr><td>5</td><td>0.625 秒</td><td>0.750 秒</td></tr>
+      <tr><td>8</td><td>1.000 秒</td><td>1.500 秒</td></tr>
+      <tr><td>小節の終端</td><td>2.000 秒</td><td>3.500 秒</td></tr>
+    </tbody>
+  </table></div>
+  <p>ステップの途中でも即時に変えたい場合は、すでに進んだ拍の割合を保存し、残りだけに新しいテンポを適用します。第 1 章の試聴は毎回 1 小節を作り直すので、途中変更の動作は含みません。</p>
+</section>
+<section id="playback">
+  <span class="chapter">06 &nbsp; / &nbsp; PLAYBACK</span>
+  <h2>テンポ・再生速度・音程を分ける</h2>
+  <p>「速くしたい」という操作には、次の音を早く鳴らしたい場合と、一つの波形を短く鳴らしたい場合があります。テンポは発音を管理する時計に、再生速度はボイスごとの読み取り位置に適用します。</p>
+  <div class="tbl wide"><table>
+    <thead><tr><th>操作例</th><th>発音の間隔</th><th>1 秒の素材</th><th>音の高さ</th></tr></thead>
+    <tbody>
+      <tr><td>テンポを 2 倍</td><td>半分</td><td>1 秒</td><td>維持</td></tr>
+      <tr><td>波形を 2 倍速で読む</td><td>維持</td><td>0.5 秒</td><td>1 オクターブ上がる</td></tr>
+      <tr><td>ピッチシフト +12 半音</td><td>維持</td><td>1 秒を目標</td><td>1 オクターブ上がる</td></tr>
+      <tr><td>時間伸縮で長さを半分に</td><td>維持</td><td>0.5 秒</td><td>維持を目標</td></tr>
+    </tbody>
+  </table></div>
+  <h3>読み取り位置を小数で持つ理由</h3>
+  <p>44.1 kHz の素材を 48 kHz の出力に合わせる場合、等速でも出力 1 フレームごとに素材を <code>44100 / 48000 = 0.91875</code> フレーム進めます。0.5 倍速ならその半分です。整数の間に来たときは、たとえば隣の 2 点から値を補間します。</p>
+  <div class="snippet"><div class="codehead"><span>Rust · 区間内での線形補間の例</span></div>
+<pre><code>fn read_mono(clip: &amp;[f32], pos: f64) -&gt; Option&lt;f32&gt; {
+    if !(0.0..clip.len() as f64).contains(&amp;pos) {
+        return None;
+    }
+    let i = pos.floor() as usize;
+    let a = clip[i];
+    let b = clip.get(i + 1).copied().unwrap_or(a);
+    Some(a + (b - a) * (pos - i as f64) as f32)
+}
+
+assert_eq!(read_mono(&amp;[0.0, 1.0], 0.25), Some(0.25));</code></pre></div>
+  <p>この例は区間末尾で最後の値を保持します。高速再生では高い周波数が折り返して雑音になるため、音質を重視する場合は帯域制限付きリサンプリングを検討します。途中で速度を変更するときは現在の位置を保ち、次の増分から変えます。</p>
+  <p>半音数 <code>n</code> に対する周波数比は <code>2^(n/12)</code> です。この比を読む速さに掛けると長さも変わります。長さと音程を独立に指定するには、時間伸縮やピッチシフト用の処理が必要です。打音の立ち上がり、処理の遅延、CPU 負荷を音源ごとに評価します。</p>
+  <h3>二つの逆再生を組み合わせる</h3>
+  <p>4 ステップの譜面 <code>A . B C</code> を考えます。A の素材が <code>[1, 2, 3]</code> なら、A の波形を反転した場合だけ <code>[3, 2, 1]</code> と読みます。下の表では反転した波形を「逆」と記します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>順序を反転</th><th>波形を反転</th><th>再生される順番</th></tr></thead>
+    <tbody>
+      <tr><td>オフ</td><td>オフ</td><td>A → 休 → B → C</td></tr>
+      <tr><td>オン</td><td>オフ</td><td>C → B → 休 → A</td></tr>
+      <tr><td>オフ</td><td>オン</td><td>逆 A → 休 → 逆 B → 逆 C</td></tr>
+      <tr><td>オン</td><td>オン</td><td>逆 C → 逆 B → 休 → 逆 A</td></tr>
+    </tbody>
+  </table></div>
+  <p>全体の順序を反転すると、休みも含めて位置 <code>k</code> は <code>N − 1 − k</code> に移ります。初期パターンの末尾は休みなので、逆順の試聴には冒頭の無音があります。波形の反転は、各音の開始位置を保ちながら選んだ区間の内部だけを逆向きに読みます。</p>
+  <div class="callout"><strong>再生中の方向転換は別の操作</strong><br>ステップ 6 を通過した直後に逆方向へ切り替えるなら、次は 5 に進む案です。6 をもう一度発音させず、すでに鳴っている音は保持します。波形側で向きを切り替える場合は、現在の読み取り位置から進む向きだけを変えます。</div>
+</section>
+<section id="integration">
+  <span class="chapter">07 &nbsp; / &nbsp; RUST API</span>
+  <h2>アプリケーションに組み込む</h2>
+  <div class="callout warn"><strong>この章は未実装の API 案です。</strong> 型名やメソッド名は説明用です。すぐに実行できるコードは<a href="#example">第 8 章</a>にあります。</div>
+  <h3>利用者が書くコードのイメージ</h3>
+  <div class="snippet"><div class="codehead"><span>設計案 · 事前準備と再生</span></div>
+<pre><code>// 初期化時に、アプリが持っている波形を登録
+let mut seq = Sequencer::new(48_000, Meter::new(4, 4)?, 120.0)?;
+let kick = seq.add_sample(Sample::mono(kick_pcm, 48_000)?)?;
+let hat  = seq.add_sample(Sample::mono(hat_pcm, 48_000)?)?;
+
+// 記法を選び、分割数と発音位置を検証
+seq.track(kick, Pattern::parse(16, "x... .... x... ....")?)?;
+seq.track(hat, Pattern::at(16, &amp;[0, 2, 4, 6, 8, 10, 12, 14])?)?;
+
+// 必要なメモリを確保してから、制御と描画を分離
+let (mut control, mut engine) = seq.prepare(32)?;
+control.start()?;
+control.set_tempo(90.0, Apply::NextBar)?;
+
+// アプリが音声出力のたびに呼ぶ。out はモノラルの &amp;mut [f32]
+audio_output.on_buffer(move |out| engine.render(out));</code></pre></div>
+  <p><code>kick_pcm</code> と <code>hat_pcm</code> はアプリ側が用意する波形、<code>audio_output</code> はアプリ側の出力先です。<code>prepare(32)</code> は同時に 32 音まで扱うという例です。出力機器や GUI を本体で固定しなければ、オフラインのファイル生成にも同じ処理を使えます。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>概念</th><th>持つ情報</th><th>担当する処理</th></tr></thead>
+    <tbody>
+      <tr><td>Sample / Clip</td><td>PCM、レート、チャンネル、区間</td><td>波形の共有と範囲の検証</td></tr>
+      <tr><td>Pattern / Track</td><td>分割数、発音位置、素材 ID</td><td>記法の解釈と音の割り当て</td></tr>
+      <tr><td>Transport</td><td>拍子、テンポ、進行方向、現在位置</td><td>次の発音フレームを決定</td></tr>
+      <tr><td>Voice</td><td>参照区間、読み取り位置、増分、音量</td><td>発音した一つの音を継続</td></tr>
+      <tr><td>Engine</td><td>時計とボイスの集合</td><td>各ボイスを加算してバッファへ出力</td></tr>
+    </tbody>
+  </table></div>
+  <h3>読み込みは個別に選べるようにする</h3>
+  <p>最初の候補は一つのクレートです。Cargo フィーチャーで WAV 読み込みと自動分割を独立に有効化します。共通の <code>Sample</code> や <code>Clip</code> はどちらにも依存させません。</p>
+  <div class="snippet"><div class="codehead"><span>Cargo.toml · 構成案の抜粋</span></div>
+<pre>[features]
+default = []
+wav = []
+slice = []</pre></div>
+  <p>この例は機能の名前だけを定義します。外部デコーダーを採用したら任意依存として宣言し、<code>wav</code> から <code>dep:依存名</code> を有効にします。読み込みモジュールには <code>#[cfg(feature = "wav")]</code> を付けます。分割処理も同様です。独立したバージョン管理が必要になった段階で、同じリポジトリの Cargo ワークスペースへ分ける選択肢があります。</p>
+  <h3>再生中の処理を軽く保つ</h3>
+  <div class="pair">
+    <div><h4>制御側で済ませる処理</h4><p>ファイル読み込み、分割、パターンの解析、メモリ確保を終えます。テンポ変更などは、反映時刻と値を容量の決まったキューへ渡します。</p></div>
+    <div><h4>音声側で行う処理</h4><p>出力をゼロで初期化し、指定時刻に指示を反映します。ボイスを開始して加算し、終了した枠を再利用します。ディスク I/O、待機を伴うロックや大きな解放を避けます。</p></div>
+  </div>
+  <p>48 kHz で 256 フレームなら、1 回の出力に相当する時間は約 5.33 ms です。実際の余裕はデバイスと OS に依存します。キューが満杯なら制御側へエラーを返す、同時発音上限を超えたら最も古い音を短くフェードする、といった方針を負荷試験で決めます。</p>
+</section>
+<section id="example">
+  <span class="chapter">08 &nbsp; / &nbsp; RUNNABLE EXAMPLE</span>
+  <h2>Rust で 1 小節を WAV に書き出す</h2>
+  <p>以下は、標準ライブラリだけで完結する教材です。Rust 1.85.1 で動作を確認しています。Cargo プロジェクトや音声デバイスは必要ありません。<a href="#intro">第 1 章</a>のマス、BPM、二つの反転設定を変更すると、ソース先頭の定数と下の予想値が更新されます。</p>
+  <h3>実行手順</h3>
+  <ol>
+    <li>「render.rs を保存」でソースを取得するか、コードをコピーして <code>render.rs</code> という名前で空の作業フォルダに保存します。</li>
+    <li>そのフォルダで次のコマンドを実行します。Windows の PowerShell では <code>./render</code> の代わりに <code>.\render.exe</code> も使えます。</li>
+    <li>出力された <code>bar.wav</code> を音声プレーヤーで開きます。プログラム自体はスピーカーを鳴らしません。</li>
+  </ol>
+  <div class="snippet"><div class="codehead"><span>ターミナル · 実行</span><button data-copy="run">コピー</button></div>
+<pre><code id="run">rustc --edition=2021 render.rs -o render
+./render</code></pre></div>
+  <div class="callout"><strong>現在の設定での予想出力</strong><br>
+    <output id="expected">bar.wav: 96000 frames</output><br>
+    <span id="format">48 kHz / モノラル / PCM 16 bit / 192,044 bytes</span>
+  </div>
+  <p>すでに <code>bar.wav</code> がある場合は保護のため停止します。前回のファイルを別名で保存してから、再度実行してください。コードの設定を変えた後は再コンパイルが必要です。</p>
+  <h3>ソース全文</h3>
+  <div class="snippet printlong">
+    <div class="codehead"><span>render.rs</span><button data-copy="source">コピー</button><button id="download">render.rs を保存 ↓</button></div>
+    <pre class="long" tabindex="0" aria-label="Rust サンプル全文"><code id="source">// render.rs — 標準ライブラリだけで 1 小節を WAV にする
+use std::f64::consts::TAU;
+use std::fs::File;
+use std::io::{BufWriter, Write};
+
+const RATE: usize = 48_000;
+const STEPS: usize = 16;
+const BPM: usize = 120;
+const REVERSE_STEPS: bool = false;
+const REVERSE_PCM: bool = false;
+const PATTERNS: [&amp;str; 3] = [
+    "x... .... x... ....",
+    ".... x... .... x...",
+    "x.x. x.x. x.x. x.x.",
+];
+
+// 1. 表記を検証し、0 始まりの発音位置に変換する。
+fn parse(text: &amp;str) -&gt; Result&lt;Vec&lt;usize&gt;, String&gt; {
+    let mut hits = Vec::new();
+    let mut step = 0;
+    for ch in text.chars() {
+        match ch {
+            ' ' =&gt; continue,
+            'x' =&gt; hits.push(step),
+            '.' =&gt; {}
+            _ =&gt; return Err(format!("step {step}: unknown symbol {ch:?}")),
+        }
+        step += 1;
+    }
+    if step != STEPS {
+        return Err(format!("expected {STEPS} steps, got {step}"));
+    }
+    Ok(hits)
+}
+
+// 2. 例示用のモノラル PCM を作る。ここを手元の波形に置き換えられる。
+fn drum(track: usize) -&gt; Vec&lt;f64&gt; {
+    let length = [8640, 6240, 2400][track];
+    let mut seed = 17_u32;
+    (0..length)
+        .map(|i| {
+            let t = i as f64 / RATE as f64;
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let noise = 2.0 * seed as f64 / u32::MAX as f64 - 1.0;
+            match track {
+                0 =&gt; 0.45 * (TAU * (110.0 * t - 180.0 * t * t)).sin() * (-28.0 * t).exp(),
+                1 =&gt; (0.24 * noise + 0.12 * (TAU * 180.0 * t).sin()) * (-40.0 * t).exp(),
+                _ =&gt; 0.14 * noise * (-120.0 * t).exp(),
+            }
+        })
+        .collect()
+}
+
+// 3. 4/4 拍子、四分音符あたり 4 ステップ。原点から計算して丸める。
+fn frame(step: usize) -&gt; usize {
+    (step * RATE * 15 + BPM / 2) / BPM
+}
+
+// 4. 各音を発音位置から加算。小節末を越える余韻はここでは切る。
+fn render() -&gt; Result&lt;Vec&lt;f64&gt;, String&gt; {
+    if !(60..=180).contains(&amp;BPM) {
+        return Err("BPM must be in 60..=180".into());
+    }
+    let mut mix = vec![0.0; frame(STEPS)];
+    for (track, pattern) in PATTERNS.iter().enumerate() {
+        let hits = parse(pattern).map_err(|e| format!("track {track}: {e}"))?;
+        let mut pcm = drum(track);
+        if REVERSE_PCM {
+            pcm.reverse();
+        }
+        for hit in hits {
+            let slot = if REVERSE_STEPS { STEPS - 1 - hit } else { hit };
+            for (dst, src) in mix[frame(slot)..].iter_mut().zip(&amp;pcm) {
+                *dst += *src;
+            }
+        }
+    }
+    Ok(mix)
+}
+
+// 5. PCM 16 bit、1 ch、リトルエンディアンで保存。既存ファイルは保護する。
+fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let mix = render()?;
+    let bytes = (mix.len() * 2) as u32;
+    let mut out = BufWriter::new(File::create_new("bar.wav")?);
+    out.write_all(b"RIFF")?;
+    out.write_all(&amp;(36 + bytes).to_le_bytes())?;
+    out.write_all(b"WAVEfmt ")?;
+    out.write_all(&amp;16_u32.to_le_bytes())?;
+    out.write_all(&amp;1_u16.to_le_bytes())?; // PCM
+    out.write_all(&amp;1_u16.to_le_bytes())?; // mono
+    out.write_all(&amp;(RATE as u32).to_le_bytes())?;
+    out.write_all(&amp;(RATE as u32 * 2).to_le_bytes())?;
+    out.write_all(&amp;2_u16.to_le_bytes())?; // 1 フレームのバイト数
+    out.write_all(&amp;16_u16.to_le_bytes())?;
+    out.write_all(b"data")?;
+    out.write_all(&amp;bytes.to_le_bytes())?;
+    for sample in &amp;mix {
+        let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        out.write_all(&amp;value.to_le_bytes())?;
+    }
+    out.flush()?;
+    println!("bar.wav: {} frames", mix.len());
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn positions() {
+        assert_eq!(parse("x... .... x... ....").unwrap(), vec![0, 8]);
+        assert_eq!(parse(".... .... .... ...x").unwrap(), vec![15]);
+    }
+
+    #[test]
+    fn bad_pattern() {
+        assert!(parse("x...").is_err());
+        assert!(parse("?... .... .... ....").is_err());
+    }
+
+    #[test]
+    fn timing() {
+        assert_eq!(frame(0), 0);
+        assert_eq!(frame(16), (RATE as f64 * 240.0 / BPM as f64).round() as usize);
+        assert!((0..16).all(|i| frame(i) &lt; frame(i + 1)));
+    }
+
+    #[test]
+    fn output() {
+        let mix = render().unwrap();
+        assert_eq!(mix.len(), frame(16));
+        assert!(mix.iter().all(|x| x.is_finite()));
+        let has_hits = PATTERNS.iter().any(|p| p.contains('x'));
+        assert_eq!(mix.iter().any(|x| x.abs() &gt; 0.0001), has_hits);
+    }
+}
+</code></pre>
+  </div>
+  <h3>ソースの読み方</h3>
+  <div class="tbl"><table>
+    <thead><tr><th>関数</th><th>入力から出力まで</th></tr></thead>
+    <tbody>
+      <tr><td><code>parse</code></td><td>空白を除いて 16 ステップかを調べ、<code>x</code> の位置を集めます。想定外の文字は位置付きのエラーになります。</td></tr>
+      <tr><td><code>drum</code></td><td>キックは周波数が下がる正弦波、スネアは正弦波とノイズ、ハイハットは短いノイズです。固定シードで毎回同じ素材を作ります。</td></tr>
+      <tr><td><code>frame</code></td><td>60 秒 ÷ 4 分割で係数 15 を得ます。正の整数の割り算で最も近いフレームに丸めるため、分子に <code>BPM / 2</code> を足します。</td></tr>
+      <tr><td><code>render</code></td><td>発音ごとに出力の残りと音源を <code>zip</code> で組み合わせ、短い方の末尾まで加算します。順序の反転は書き込み先、波形の反転は読み出す値に作用します。</td></tr>
+      <tr><td><code>main</code></td><td>出力を −1 から 1 に収めて 16 ビット整数に変換します。44 バイトのヘッダーと各フレーム 2 バイトの音声を順に書きます。</td></tr>
+    </tbody>
+  </table></div>
+  <p>初期パターンでは 2 + 2 + 8 = 12 回発音します。同時に鳴る音があっても 1 小節の長さは変わりません。各音の加算後にまとめて振幅を制限します。大きな振幅が連続すると歪むため、実用時はトラックごとの音量と出力の余裕を調整します。</p>
+  <h3>自分の PCM に置き換える</h3>
+  <p>たとえば、すでにアプリ側で 48 kHz・モノラルの <code>i16</code> 配列を持っている場合は、次のように <code>f64</code> に変換できます。サンプルの <code>drum(track)</code> が返す 3 音を対応する変換済みの配列に置き換えます。WAV の先頭にはヘッダーがあるため、ファイル全体をそのまま振幅として扱うことはできません。</p>
+  <div class="snippet"><div class="codehead"><span>Rust · 変換関数の抜粋</span></div>
+<pre><code>fn from_i16(samples: &amp;[i16]) -&gt; Vec&lt;f64&gt; {
+    samples.iter().map(|&amp;x| f64::from(x) / 32768.0).collect()
+}</code></pre></div>
+  <p class="note">この教材は 4/4 拍子・16 分割・1 小節・モノラル専用です。小節をまたぐ余韻を切り、全音を一括で反転します。ブラウザ版は試聴用に出力音量を下げます。再生機器のレート変換や丸めもあるため、出力のバイト単位の一致は前提にしません。</p>
+</section>
+<section id="testing">
+  <span class="chapter">09 &nbsp; / &nbsp; VERIFICATION</span>
+  <h2>動作を確かめる</h2>
+  <p>第 8 章のソースには四つのテストが含まれます。同じフォルダから実行してください。テスト時は WAV を書き込まないので、既存ファイルがある状態でも実行できます。</p>
+  <div class="snippet"><div class="codehead"><span>ターミナル · テスト</span><button data-copy="test">コピー</button></div>
+<pre><code id="test">rustc --edition=2021 --test render.rs -o checks
+./checks</code></pre></div>
+  <p><code>positions</code> は記法と位置、<code>bad_pattern</code> は不正入力、<code>timing</code> は小節長と位置の単調増加、<code>output</code> は値の有限性・長さ・無音の判定を確認します。成功時は <code>4 passed; 0 failed</code> と表示されます。</p>
+  <h3>耳と数値で比べる実験</h3>
+  <p>各行で初期化してから、一つずつ変更します。初期化は先頭のグリッドに対する操作です。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>変更</th><th>期待する変化</th></tr></thead>
+    <tbody>
+      <tr><td>60 BPM にする</td><td>全体は 4 秒、192,000 フレーム。単音の長さは変わらず間隔だけが倍になる。</td></tr>
+      <tr><td>順序だけ反転</td><td>キックは位置 7 と 15 で鳴る。先頭 125 ms は無音。最後のキックは小節末で切れる。</td></tr>
+      <tr><td>波形だけ反転</td><td>キックは位置 0 と 8 のまま。減衰していた音が次第に大きくなって終わる。</td></tr>
+      <tr><td>全マスをオフ</td><td>発音数 0。初期テンポなら 96,000 フレームの無音ファイルになる。</td></tr>
+      <tr><td>キックの位置 1 を追加</td><td>125 ms 後に 2 音目が開始し、最初の音と 55 ms 重なる。発音数は 13。</td></tr>
+    </tbody>
+  </table></div>
+  <h3>困ったときの切り分け</h3>
+  <ul>
+    <li><strong>試聴が始まらない。</strong> HTML を保存して JavaScript と Web Audio が使えるブラウザで直接開き、再生ボタンを押します。発音数、タブのミュート、出力機器も確認してください。</li>
+    <li><strong>rustc が見つからない。</strong> <a href="https://www.rust-lang.org/tools/install">Rust 公式のインストール手順</a>を参照し、端末で <code>rustc --version</code> を確認します。例では <code>File::create_new</code> を使うため Rust 1.77 以降が必要です。</li>
+    <li><strong>設定を変えても音が同じ。</strong> 保存したファイルの先頭の定数を確認します。ブラウザでの編集は、すでに保存済みのファイルには反映されません。</li>
+    <li><strong>手元の波形だと速さがおかしい。</strong> 入力のサンプルレートが 48 kHz かを確認します。異なる場合は事前にレート変換するか、第 6 章の読み取り増分を使います。</li>
+  </ul>
+  <h3>ライブラリ化の前に検証したいこと</h3>
+  <p>以下は本体の実装時に確かめる項目です。教材の四つのテストとは別に管理します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>対象</th><th>検証方法と判断基準</th></tr></thead>
+    <tbody>
+      <tr><td>最小構成</td><td>既定、WAV のみ、分割のみ、両方の 4 構成をビルド。すべてで手持ちの PCM を渡せること。</td></tr>
+      <tr><td>連続出力</td><td>同じ譜面を一括、128、256、不規則なフレーム数で出力し、開始位置の欠落や重複がないこと。</td></tr>
+      <tr><td>変化の境界</td><td>テンポ変更や方向転換を発音時刻の直前・同時・直後に入れ、現在の音と次の音の扱いを比較する。</td></tr>
+      <tr><td>分割と反転</td><td>空区間、範囲外、1 フレームだけの区間を試す。ステレオの左右が入れ替わらず、隣の区間を読まないこと。</td></tr>
+      <tr><td>組み込み時の負荷</td><td>最大同時発音と頻繁なパラメータ変更を組み合わせ、音切れ、処理時間、動的なメモリ確保の有無を測る。</td></tr>
+    </tbody>
+  </table></div>
+  <p>設計上の次の判断は、テンポ変更をいつ反映するか、ループの境界で余韻を残すか、ピッチを保つ時間伸縮をどの段階で提供するかです。まずは PCM だけで動く経路を基準に、各機能を独立に比較できます。</p>
+</section>
+<footer><span>Sequencer &nbsp; / &nbsp; Rust 設計資料</span><a href="#intro">先頭へ戻る ↑</a></footer>
+</main>
+</div>
+<div id="toast" role="status"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const rate = 48000;
+const lengths = [8640,6240,2400];
+const names = ["Kick", "Snare", "Hat"];
+const tones = ["#ff996c", "#a997ee", "#70daba"];
+const shapes = [
+    "M1 13Q4 -8 8 12T14 12T19 12T24 12L30 12",
+    "M1 12L4 6L6 21L8 3L10 17L13 8L15 20L17 6L20 16L23 9L25 14L29 12",
+    "M1 12L4 3L6 22L9 6L11 18L14 9L16 15L19 10L22 14L24 11L29 12"
+];
+const template = $("source").textContent;
+const defaults = [...template.matchAll(/^    "([x. ]+)",$/gm)].map(m => m[1].replaceAll(" ", ""));
+let patterns = defaults.slice();
+let arrayMode = false;
+let audioContext, playing, animation, pending = 0, toastTimer;
+let active = -1;
+const cells = [];
+function notify(message) {
+    clearTimeout(toastTimer);
+    $("toast").textContent = message;
+    toastTimer = setTimeout(() => $("toast").textContent = "", 2600);
+}
+function renderGrid() {
+    const grid = $("grid");
+    grid.innerHTML = '<span class="blank"></span>';
+    for (let i = 0; i < 16; i++) {
+        const label = document.createElement("span");
+        label.className = i % 4 ? "beat" : "beat down";
+        label.textContent = i;
+        grid.append(label);
+    }
+    names.forEach((name, t) => {
+        const head = document.createElement("div");
+        head.className = "track";
+        head.style.setProperty("--tone", tones[t]);
+        head.innerHTML = '<svg aria-hidden="true" viewBox="0 0 30 24"><path stroke="currentColor" stroke-width="2" fill="none" d="' + shapes[t] + '"/></svg>' + name;
+        grid.append(head);
+        for (let i = 0; i < 16; i++) {
+            const cell = document.createElement("button");
+            cell.className = i % 4 ? "hit" : "hit down";
+            cell.style.setProperty("--tone", tones[t]);
+            cell.setAttribute("aria-label", name + " ステップ " + i);
+            cell.addEventListener("click", () => {
+                const s = patterns[t];
+                patterns[t] = s.slice(0, i) + (s[i] === "x" ? "." : "x") + s.slice(i+1);
+                update();
+            });
+            grid.append(cell);
+            cells.push(cell);
+        }
+    });
+}
+function grouped(s) { return s.match(/.{4}/g).join(" "); }
+function notation() {
+    $("asArray").setAttribute("aria-pressed", arrayMode);
+    $("asString").setAttribute("aria-pressed", !arrayMode);
+    $("notation").textContent = patterns.map((s, t) => {
+        const hits = Array.from(s, (ch,i) => ch === "x" ? i : -1).filter(i => i >= 0);
+        const value = arrayMode ? "&[" + hits.join(", ") + "]" : '"' + grouped(s) + '"';
+        const name = names[t].toLowerCase();
+        return "let " + (arrayMode ? name + ": &[usize]" : name.padEnd(5)) + " = " + value + ";";
+    }).join("\n");
+    highlight($("notation"));
+}
+function frame(step) {
+    return Math.round(step * rate * 15 / Number($("bpm").value));
+}
+function timingLog() {
+    const reverse = $("reverseSteps").checked;
+    const settings = $("bpm").value + " BPM ・ 順序 " + (reverse ? "逆" : "順") +
+        " ・ 波形 " + ($("reversePCM").checked ? "逆" : "順");
+    $("paperSettings").textContent = $("logSettings").textContent = settings;
+    const rows = document.createDocumentFragment();
+    let voices = [];
+    for (let slot = 0; slot < 16; slot++) {
+        const i = reverse ? 15 - slot : slot;
+        const start = frame(slot);
+        voices = voices.filter(v => v.end > start);
+        const held = voices.map(v => v.name);
+        const hits = [];
+        patterns.forEach((p,t) => {
+            if (p[i] === "x") {
+                hits.push(names[t]);
+                voices.push({name:names[t], end:start + lengths[t]});
+            }
+        });
+        const row = document.createElement("tr");
+        if (hits.length) row.className = "sounding";
+        const values = [i, (1000*start/rate).toFixed(2), start.toLocaleString("en-US"),
+            hits.join(" + ") || "—", held.join(" + ") || "—"];
+        for (const value of values) row.insertCell().textContent = value;
+        rows.append(row);
+    }
+    $("log").replaceChildren(rows);
+}
+function update() {
+    stop();
+    $("soundStatus").textContent = "";
+    const bpm = Number($("bpm").value);
+    const n = frame(16);
+    cells.forEach((cell,i) => cell.setAttribute("aria-pressed", patterns[Math.floor(i/16)][i%16] === "x"));
+    $("bpmValue").value = bpm;
+    $("duration").value = (n / rate).toFixed(3) + " s";
+    $("interval").value = Number((15000/bpm).toFixed(2)) + " ms";
+    $("hits").value = patterns.join("").split("x").length - 1;
+    $("frames").value = n.toLocaleString("en-US") + " frames";
+    $("expected").value = "bar.wav: " + n + " frames";
+    $("format").textContent = "48 kHz / モノラル / PCM 16 bit / " + (44 + 2*n).toLocaleString("en-US") + " bytes";
+    let index = 0;
+    $("source").textContent = template
+        .replace("BPM: usize = 120", "BPM: usize = " + bpm)
+        .replace("REVERSE_STEPS: bool = false", "REVERSE_STEPS: bool = " + $("reverseSteps").checked)
+        .replace("REVERSE_PCM: bool = false", "REVERSE_PCM: bool = " + $("reversePCM").checked)
+        .replace(/^    "[x. ]+",$/gm, () => '    "' + grouped(patterns[index++]) + '",');
+    highlight($("source"));
+    notation();
+    timingLog();
+}
+function highlight(node) {
+    const tokens = /(\/\/[^\n]*|"(?:\\.|[^"\\])*"|\b(?:fn|struct|let|if|else|return|pub|use|as|const|mut|for|in|match|true|false|mod|continue)\b|\b\d[\d_]*(?:\.\d+)?\b)/g;
+    const chunks = node.textContent.split(tokens);
+    const content = document.createDocumentFragment();
+    chunks.forEach((text,i) => {
+        if (!(i % 2)) { content.append(text); return; }
+        const span = document.createElement("span");
+        span.className = text.startsWith("//") ? "cm" : text.startsWith('"') ? "str" : /^\d/.test(text) ? "num" : "kw";
+        span.textContent = text;
+        content.append(span);
+    });
+    node.replaceChildren(content);
+}
+// 第 8 章と同じドラム、発音位置、波形の向きで 1 小節を作る。
+function drum(track) {
+    const samples = new Float64Array(lengths[track]);
+    let seed = 17;
+    for (let i = 0; i < samples.length; i++) {
+        const t = i / rate;
+        seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+        const noise = 2 * seed / 4294967295 - 1;
+        samples[i] = track === 0 ? .45 * Math.sin(2*Math.PI*(110*t-180*t*t))*Math.exp(-28*t)
+            : track === 1 ? (.24*noise + .12*Math.sin(2*Math.PI*180*t))*Math.exp(-40*t)
+            : .14*noise*Math.exp(-120*t);
+    }
+    return samples;
+}
+function mixBar() {
+    const mix = new Float64Array(frame(16));
+    patterns.forEach((pattern,track) => {
+        const pcm = drum(track);
+        if ($("reversePCM").checked) pcm.reverse();
+        Array.from(pattern).forEach((ch,i) => {
+            if (ch !== "x") return;
+            const offset = frame($("reverseSteps").checked ? 15-i : i);
+            const count = Math.min(pcm.length, mix.length-offset);
+            for (let j = 0; j < count; j++) mix[offset+j] += pcm[j];
+        });
+    });
+    return Float32Array.from(mix, x => Math.max(-1,Math.min(x,1)) * .55);
+}
+function mark(step) {
+    if (step === active) return;
+    active = step;
+    document.querySelectorAll(".beat").forEach((el,i) => el.classList.toggle("live", i === step));
+    cells.forEach((el,i) => el.classList.toggle("live", i%16 === step));
+}
+function stop() {
+    pending++;
+    if (playing) {
+        playing.onended = null;
+        playing.stop();
+        playing.disconnect();
+        playing = null;
+    }
+    cancelAnimationFrame(animation);
+    mark(-1);
+    $("play").textContent = "▶  1 小節再生";
+}
+async function play() {
+    if (playing) { stop(); return; }
+    const request = ++pending;
+    $("soundStatus").textContent = "";
+    try {
+        if (!audioContext) audioContext = new AudioContext();
+        await audioContext.resume();
+        if (request !== pending) return;
+        const data = mixBar();
+        const buffer = audioContext.createBuffer(1, data.length, rate);
+        buffer.copyToChannel(data,0);
+        playing = audioContext.createBufferSource();
+        playing.buffer = buffer;
+        playing.connect(audioContext.destination);
+        playing.onended = () => { if (pending === request) stop(); };
+        const start = audioContext.currentTime;
+        playing.start(start);
+        $("play").textContent = "■  停止";
+        const tick = () => {
+            const elapsed = (audioContext.currentTime - start) * rate;
+            let i = 0;
+            while (i < 15 && elapsed >= frame(i+1)) i++;
+            mark($("reverseSteps").checked ? 15-i : i);
+            animation = requestAnimationFrame(tick);
+        };
+        tick();
+    } catch {
+        stop();
+        $("soundStatus").textContent = "音声を開始できませんでした。ブラウザの音声再生設定を確認してください。";
+    }
+}
+$("play").onclick = play;
+$("toLog").onclick = () => { $("trace").open = true; };
+$("reset").onclick = () => {
+    patterns = defaults.slice();
+    $("bpm").value = 120;
+    $("reverseSteps").checked = $("reversePCM").checked = false;
+    update();
+};
+["bpm","reverseSteps","reversePCM"].forEach(id => $(id).oninput = update);
+$("asString").onclick = () => { arrayMode = false; notation(); };
+$("asArray").onclick = () => { arrayMode = true; notation(); };
+
+// 図解用の波形。切断位置は 1/100 秒単位で操作する。
+function drawWave() {
+    const amp = Array.from({length:800}, (_,x) => {
+        const envelope = Math.exp(-(x%100)/45) * (x%200 < 100 ? 1 : .62);
+        return 2 + Math.round(71 * envelope * (.2 + .8*Math.abs(Math.sin(x*x*17))));
+    });
+    const top = amp.map((a,x) => x + "," + (77-a));
+    const bottom = amp.map((a,x) => x + "," + (77+a)).reverse();
+    $("signal").setAttribute("d","M" + top.concat(bottom).join(" ") + "Z");
+}
+function cuts() {
+    const a = Number($("cut1").value), b = Number($("cut2").value);
+    $("cut1").max = b - 5;
+    $("cut2").min = a + 5;
+    $("t1").value = (a/100).toFixed(2) + " s";
+    $("t2").value = (b/100).toFixed(2) + " s";
+    for (const id of ["midCut","midBg"]) {
+        $(id).setAttribute("x",a*4);
+        $(id).setAttribute("width",(b-a)*4);
+    }
+    $("cutLines").setAttribute("d","M" + a*4 + " 0v155 M" + b*4 + " 0v155");
+    const positions = [0, a*480, b*480, 96000];
+    $("ranges").replaceChildren(...["A","B","C"].map((name,i) => {
+        const span = document.createElement("span");
+        span.textContent = name + " [" + positions[i] + ", " + positions[i+1] + ")";
+        return span;
+    }));
+}
+function setCuts(a,b) {
+    $("cut1").max = 190; $("cut2").min = 10;
+    $("cut1").value = a; $("cut2").value = b;
+    cuts();
+}
+$("cut1").oninput = $("cut2").oninput = cuts;
+$("resetCuts").onclick = () => setCuts(30,120);
+$("random").onclick = () => {
+    const a = 5 + Math.floor(Math.random()*186);
+    setCuts(a, a + 5 + Math.floor(Math.random()*(191-a)));
+};
+
+$("download").onclick = () => {
+    const file = new Blob([$("source").textContent], {type:"text/plain;charset=utf-8"});
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = "render.rs";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),30000);
+};
+document.querySelectorAll("[data-copy]").forEach(btn => btn.onclick = async () => {
+    const code = $(btn.dataset.copy);
+    try {
+        await navigator.clipboard.writeText(code.textContent);
+        notify("コピーしました");
+    } catch {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        notify("選択したコードをコピーしてください");
+    }
+});
+$("printing").onclick = () => { stop(); window.print(); };
+function menu(open) {
+    $("menu").setAttribute("aria-expanded",open);
+    $("toc").classList.toggle("open",open);
+}
+$("menu").onclick = () => menu(!$("toc").classList.contains("open"));
+document.addEventListener("keydown", e => { if (e.key === "Escape") menu(false); });
+document.addEventListener("click", e => { if (!e.target.closest("#menu")) menu(false); });
+const links = Array.from(document.querySelectorAll("nav a"));
+function setCurrent() {
+    let current = links[0];
+    for (const link of links) {
+        if (document.querySelector(link.hash).getBoundingClientRect().top <= 150) current = link;
+    }
+    if (window.innerHeight + window.scrollY >= document.body.scrollHeight-2) current = links.at(-1);
+    for (const link of links) {
+        if (link === current) link.setAttribute("aria-current","location");
+        else link.removeAttribute("aria-current");
+    }
+}
+document.querySelectorAll("pre code").forEach(node => highlight(node));
+renderGrid();
+update();
+drawWave();
+cuts();
+setCurrent();
+window.addEventListener("scroll",setCurrent,{passive:true});
+</script>
+</body>
+</html>
