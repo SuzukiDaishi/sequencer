@@ -5,6 +5,8 @@
 最初に、ライブラリを使う開発者が書くコードを比較できます。公開 API は設計案です。第 1 章のブラウザ試聴、第 2 章のチャンネル変換、第 7 章の発音順の検証、第 8 章の WAV 出力は、ライブラリ本体がなくても動作します。
 
 - [最初の一音と用途別のコード例](https://suzukidaishi.github.io/sequencer/#dx)
+- [実装計画と完了条件](https://suzukidaishi.github.io/sequencer/#implementation-plan)
+- [段階別の判定項目](https://suzukidaishi.github.io/sequencer/#acceptance)
 - [A → 逆B → 休 → D を編集して試聴する](https://suzukidaishi.github.io/sequencer/#named-steps)
 - [Kani による形式検証と保証範囲](https://suzukidaishi.github.io/sequencer/#formal)
 - [実装前のレビューと教材で修正した問題](https://suzukidaishi.github.io/sequencer/#review)
@@ -251,9 +253,18 @@ assert_eq!(lr.len(), 96_000 * 2);
 
 時刻付きイベントはトラック ID とともに受け取る。再生状態を知りたい Tone だけを監視し、重なったボイスがすべて終了するまで再生中として扱う。いずれも設計案であり、本体の実装はまだない。
 
-## 最初の試作で確かめたいこと
+## 実装計画
 
-1. **パターンの書きやすさ** — 上の 1 小節を文字列と配列で表し、どちらも同じタイミングで鳴るか。分割数と記述が合わないとき、どのトラックを直せばよいかわかるか。
-2. **再生中の操作** — テンポを変えたとき、すでに鳴っている音の長さも変えるか。速度変更に音程を連動させる場合と、音程を保つ場合をどう使い分けるか。
-3. **逆再生の組み合わせ** — シーケンスの方向と個々の波形の方向を独立に選べるか。途中で方向を切り替えたとき、同じ音を意図せず二度鳴らさないか。
-4. **組み込みやすさ** — アプリ側が用意した出力バッファに PCM を書き出す形で十分か。音声デバイスへの出力を補助する機能も必要か。
+初版は 01〜04 とする。[各段階の実装先](https://suzukidaishi.github.io/sequencer/#milestones)と[判定項目](https://suzukidaishi.github.io/sequencer/#acceptance)は同じ番号で対応する。これから作るクレートの完了条件と、現在の教材の検証結果を分けて管理する。
+
+| 段階 | 作るもの | 完了の目安 |
+| --- | --- | --- |
+| [01](https://suzukidaishi.github.io/sequencer/#stage-1) | PCM と固定グリッド | 文字列と位置配列で 1 小節が一致する |
+| [02](https://suzukidaishi.github.io/sequencer/#stage-2) | Tone、Sequence、ループ | 合成や折り返しでも音ごとの向きと休符を保つ |
+| [03](https://suzukidaishi.github.io/sequencer/#stage-3) | 時計、先読み、乱数 | テンポを変えても前倒しした音を二度鳴らさない |
+| [04](https://suzukidaishi.github.io/sequencer/#stage-4) | 一括・連続出力 | モノラル・ステレオで分割位置に依存せず出力できる |
+| [05](https://suzukidaishi.github.io/sequencer/#stage-5) | ステム、入力、サラウンド | 配置が異なっても同じフレーム数で一度だけ生成する |
+| [06](https://suzukidaishi.github.io/sequencer/#stage-6) | 外部操作、監視、ダッキング | 検出用入力や通知をメイン出力から独立に扱える |
+| [07](https://suzukidaishi.github.io/sequencer/#stage-7) | WAV とオフライン DSP | 01 で入力形式を決めた後に着手し、解析結果を本体で再利用できる |
+
+最初の作業は [1 小節の受け入れ例](https://suzukidaishi.github.io/sequencer/#first-pr)を外部利用者と同じ API で通すこと。新しい実装に移した計算規則は、クレートの関数を直接呼ぶ Kani の検証を追加する。

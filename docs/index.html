@@ -89,6 +89,31 @@ pre.long{max-height:68vh}
 .flow li:before{counter-increment:flow;content:"0" counter(flow);font:12px var(--mono);color:var(--accent);display:block}
 .flow li+li:after{content:"→";position:absolute;left:-19px;top:42%;color:var(--accent)}
 .flow b{display:block;margin:6px 0}
+.decisions{display:grid;grid-template-columns:9em 1fr;margin:16px 0}
+.decisions dt,.decisions dd{padding:14px 0;border-top:1px solid var(--border)}
+.decisions dt{font-weight:bold;color:var(--accent)}
+.decisions dd{margin:0;min-width:0}
+.stages{list-style:none;padding:0}
+.stages li{position:relative;border-left:2px solid var(--border);padding:0 0 26px 23px;margin:0 0 0 5px}
+.stages li::before{content:"";position:absolute;left:-6px;top:6px;width:10px;height:10px;background:var(--accent);border-radius:50%}
+.stages li:last-child{padding-bottom:0}
+.stages h4{margin:0 0 8px}
+.stages li:target h4,.stages strong{color:var(--accent)}
+.stages p+p{font-size:15px;margin-top:6px}
+.stages a[href^="#checks-"]{white-space:nowrap}
+.checks th[scope=rowgroup]{color:var(--accent);background:var(--pale)}
+.checks th a{float:right;font-weight:500}
+.checks tbody:target th{box-shadow:inset 4px 0 var(--accent)}
+@media(max-width:670px){
+  .decisions{display:block}
+  .decisions dt{padding-bottom:4px}
+  .decisions dd{border:0;padding-top:0}
+  .checks table,.checks thead,.checks tbody,.checks tr,.checks th,.checks td{display:block}
+  .checks thead{display:none}
+  .checks td:first-child{padding-bottom:2px;border:0}
+  .checks td+td{padding-top:0}
+  .checks th a{display:block;float:none}
+}
 .console{padding:24px 26px;margin-top:28px;border-radius:15px;box-shadow:0 6px 12px #1725260a}
 .console .fig{color:#92cdb8;display:flex;gap:9px;align-items:center}
 .fig i{width:8px;height:8px;border-radius:50%;background:#78e3bc}
@@ -299,7 +324,7 @@ body{background:white;font-size:10pt;line-height:1.7}
 header,aside,button:not(.hit),.tools,.switches,.slider,.noprint,#toast,footer{display:none!important}
 .layout,main{display:block;width:100%;max-width:none;padding:0}
 h1{font-size:22pt}h2{font-size:18pt}h3{font-size:14pt}h2,h3,h4,.chapter,.codehead{break-after:avoid}
-figure:not(.printlong),.pair,.callout,tr,.flow,.snippet:not(.printlong){break-inside:avoid}
+figure:not(.printlong),.pair,.callout,tr,.flow,.snippet:not(.printlong),.stages li{break-inside:avoid}
 pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-size:8.5pt;line-height:1.45}
 .snippet,.codehead,.snippet span,.snippet code{background:white;color:#172526}
 .snippet,.tbl{overflow:visible}section+section{margin-top:24px;padding-top:20px}
@@ -351,11 +376,15 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#dynamic-mix" class="sub"><span>→</span>将来の動的ミックス</a>
   <b>HANDS-ON</b>
   <a href="#example"><span>08</span>動かせる Rust コード</a>
-  <a href="#testing"><span>09</span>検証と設計課題</a>
+  <a href="#testing"><span>09</span>検証と実装前レビュー</a>
   <a href="#formal" class="sub"><span>→</span>Kani による形式検証</a>
   <a href="#review" class="sub"><span>→</span>実装前のレビュー</a>
   <a href="#dsp"><span>10</span>オフライン DSP</a>
   <a href="#bpm-estimation" class="sub"><span>→</span>BPM と拍位置の推定</a>
+  <a href="#implementation-plan"><span>11</span>実装計画と完了条件</a>
+  <a href="#first-pr" class="sub"><span>→</span>最初の変更</a>
+  <a href="#milestones" class="sub"><span>→</span>段階ごとの作業</a>
+  <a href="#release-checks" class="sub"><span>→</span>初版の判定</a>
 </nav>
 </aside>
 <main>
@@ -474,6 +503,7 @@ let stems = song.render_bars_to(4, targets)?;</code></pre></div>
   <p class="note">各例は独立した利用イメージです。短い例では prelude の読み込みと曲・音源の準備を省略しています。ここでは 4/4 拍子・<a href="#channels">モノラル出力</a>を既定とし、<code>?</code> を使える関数内を想定しています。動かせる教材は<a href="#contract-test">発音順の検証</a>と<a href="#example">WAV 出力</a>です。</p>
   <div class="row noprint">
     <a class="button primary" href="#core">コアと拡張の境界 ↓</a>
+    <a class="button" href="#implementation-plan">実装計画と完了条件</a>
     <a class="button" href="#intro">1 小節を試聴</a>
     <a class="button" href="#integration">API 一覧</a>
     <a class="button" href="#output">トラック別入出力</a>
@@ -564,7 +594,7 @@ let stems = song.render_bars_to(4, targets)?;</code></pre></div>
   </div>
   <div class="pair">
     <div><h4>一括で取得</h4><p><code>song.render_bars(1)?</code> でアプリが所有する <code>Vec&lt;f32&gt;</code> を受け取ります。48 kHz、120 BPM、4/4 の 1 小節なら、モノラルで 96,000 個です。</p></div>
-    <div><h4>必要な長さだけ生成</h4><p><code>engine.render(out)</code> が、今回渡された <code>&amp;mut [f32]</code> を先頭から埋めます。長さは毎回変えられます。出力後もバッファはアプリが所有します。</p></div>
+    <div><h4>必要な長さだけ生成</h4><p><code>engine.render(out)?</code> が、今回渡された <code>&amp;mut [f32]</code> を先頭から埋めます。長さは毎回変えられます。出力後もバッファはアプリが所有します。</p></div>
   </div>
   <p>1 フレームは同じ時刻の全チャンネルをまとめた単位です。複数フレームをひとまとまりで渡す単位をブロックと呼びます。指定を省いたときの出力はモノラルです。入力と出力のチャンネル配置は個別に決められます。</p>
   <h3 id="channels">モノラルからサラウンドまで、同じ譜面を使う</h3>
@@ -656,7 +686,7 @@ let mut io = BlockIo::new([(bass, stereo_out)]) // 2 * n
     .with_input(key, mic_in)                   // 1 * n
     .with_mix(surround_out);                   // 6 * n
 engine.render_to(&amp;mut io)?;</code></pre></div>
-  <p>一括の <code>Vec&lt;f32&gt;</code> と上のスライスはインターリーブです。チャンネル数を K とすると、時刻 f のチャンネル c は <code>pcm[f * K + c]</code> です。各バッファの長さが K で割り切れ、割った後のフレーム数が一致することを出力前に検査します。単一のモノラル出力には従来の <code>engine.render(out)</code>、多チャンネルのメインだけなら <code>BlockIo::mix(out)</code> と <code>render_to</code> を使う案です。</p>
+  <p>一括の <code>Vec&lt;f32&gt;</code> と上のスライスはインターリーブです。チャンネル数を K とすると、時刻 f のチャンネル c は <code>pcm[f * K + c]</code> です。各バッファの長さが K で割り切れ、割った後のフレーム数が一致することを出力前に検査します。メインだけなら <code>engine.render(out)?</code> で現在の配置を使います。これは <code>engine.render_to(&amp;mut BlockIo::mix(out))?</code> の短縮形です。</p>
   <p>配置は <code>engine.output_layout()</code>、各ステムは <code>engine.track_layout(id)?</code> で照会できます。外部入力はその入力トラックと同じレートと配置で渡します。プレーナー形式ではチャンネルごとに長さ n の配列を使います。変換はホスト側の確保済み領域で行います。</p>
   <p>発音通知、ループ境界、オートメーションの位置はすべてフレーム単位です。たとえば 5.1ch の位置 20 は配列の 120 番目（0 始まり）からです。時計、乱数、フェード、ボイスの残数をチャンネルごとに進めると、6 倍速になったり通知が重複したりします。</p>
 
@@ -848,11 +878,14 @@ if state.active_voices() &gt; 0 {
 audio_output.on_buffer(move |out: &amp;mut [f32]| {
     for part in out.chunks_mut(scratch.len()) {
         let block = &amp;mut scratch[..part.len()];
-        engine.render(block);
+        if engine.render(block).is_err() {
+            out.fill(0.0);
+            return;
+        }
         part.copy_from_slice(block);
     }
 });</code></pre></div>
-  <p>512 は作業領域の容量例です。例えば 700 フレームの要求なら 512 と 188 に分けます。入出力の形式が同じなら、出力先へ直接書く方がコピーを省けます。後から保持したいときだけ、アプリ側で所有する領域に移します。</p>
+  <p>512 は作業領域の容量例です。入力・ステム・変更指示がある場合は、分割前に要求全体を検査します。分割後の呼び出しで失敗しても、処理済みの時計は戻りません。例えば 700 フレームの要求なら 512 と 188 に分けます。入出力の形式が同じなら、出力先へ直接書く方がコピーを省けます。後から保持したいときだけ、アプリ側で所有する領域に移します。</p>
   <h4 id="worklet">WebAssembly と AudioWorklet</h4>
   <p>この案では、音声生成用の WebAssembly インスタンスをワークレット側に置きます。初期化時に PCM と設定を渡し、再生中は変更指示を送ります。音声ブロックごとにメインスレッドとメッセージを往復する必要はありません。</p>
   <div class="snippet"><div class="codehead"><span>JavaScript 案 · モノラルの AudioWorkletProcessor 内</span><button data-copy="workletCode">コピー</button></div>
@@ -987,7 +1020,7 @@ song.track(kit, pattern)?;</code></pre></div>
   <p class="note"><a href="#contract-test">Rust 教材</a>で初期値の発音時刻と向きを確認できます。教材では 1 マスを 500 ms として計算します。本体の API 案では拍子と BPM から求めます。</p>
   <details>
     <summary>Kit を差し替えるときと、同じ名前を何度も鳴らすとき</summary>
-    <p>譜面に書いた A や B は名前で引きます。登録順は自由です。<code>A . ~B</code> を A しか登録していない Kit に渡すと、A が鳴る前に <code>step 2: unknown key B</code> を返します。エラーの位置は 0 始まりで、休みも数えます。準備後に独自のコードが作る未登録の名前は、その指示を処理する時点で初めて検出できます。</p>
+    <p>譜面に書いた A や B は名前で引きます。登録順は自由です。単音用の <code>x</code> は音名を持たないので、Kit には <code>kit.pattern</code> または <code>kit.steps</code> で名前を付けた譜面を渡します。<code>A . ~B</code> を A しか登録していない Kit に渡すと、A が鳴る前に <code>step 2: unknown key B</code> を返します。エラーの位置は 0 始まりで、休みも数えます。準備後に独自のコードが作る未登録の名前は、その指示を処理する時点で初めて検出できます。</p>
     <p>同じ名前は同じ Tone の状態を共有します。たとえば B に強・弱の交互再生を登録し、<code>~B . B</code> と書くと、最初の強い音だけが逆向きです。休みは抽選やカウンターを進めません。次は弱い音が順方向に鳴ります。</p>
     <p>複数の音を重ねた B では、各波形に対して反転が 2 回なら元の向きになります。<code>~</code> は同時に出す通知の位置や回数を変えません。</p>
   </details>
@@ -1120,7 +1153,7 @@ assert_eq!(offset(23_808, 256, 24_000), Some(192));
 assert_eq!(offset(23_808, 256, 24_064), None); // 次のブロックへ</code></pre></div>
   <p>すでに鳴っている音はブロックの先頭から継続します。今回の発音だけを境界位置から加え、読み進めた分を各ボイスに保存します。出力バッファの長さが変わっても、発音する絶対位置は変わりません。</p>
   <h3>演奏中に 120 BPM から 60 BPM へ</h3>
-  <p>変更をステップ 4 の先頭で反映する案です。そこまでの 0.5 秒は確定済みとし、以後は変更点を新しい原点にします。発音中の波形は元の速さで続けます。</p>
+  <p>譜面に書いた変更をステップ 4 の先頭で反映します。そこまでの 0.5 秒は確定済みとし、以後は変更点を新しい原点にします。発音中の波形は元の速さで続けます。</p>
   <div class="tbl"><table>
     <thead><tr><th>位置</th><th>変更なし</th><th>ステップ 4 で変更</th></tr></thead>
     <tbody>
@@ -1184,7 +1217,7 @@ assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre><
   <span class="chapter">07 &nbsp; / &nbsp; RUST API</span>
   <h2>開発者が書くコードから設計する</h2>
   <p>最初に覚えるのは <code>song.track(何を, いつ)?</code> です。まずは波形と文字列を渡します。次に<a href="#wrap">既存の音を包む</a>、<a href="#generate">発音間隔を作る</a>、<a href="#closures">クロージャを組み合わせる</a>の順に試せます。独自の型は、ルールに名前を付けて再利用したいときに定義できます。</p>
-  <div class="callout warn"><strong>設計レビュー用の草案です。</strong> 以下は採用したい機能と、その書き方の提案です。クレート名、型名、既定値、境界での動作は試作で検証します。コード例は個別の抜粋で、同名の変数は各例で用意したものとします。</div>
+  <div class="callout warn"><strong>本体の API は未実装です。</strong> この章は利用者が書くコードの設計例です。初版で扱う機能、実装順、確定した境界の動作は<a href="#implementation-plan">第 11 章の実装計画</a>にまとめました。コード例は個別の抜粋で、同名の変数は各例で用意したものとします。</div>
   <div class="api-index">
     <a href="#core">基本構造と拡張の境界</a>
     <a href="#mix">Tone・シーケンス・マスターの音量</a>
@@ -1536,7 +1569,7 @@ let bend = dry.pitch_semitones(Ramp::linear(0.0, 7.0, ms(250)))?;</code></pre></
   <p>開始・停止時に振幅が急変して出る「プチッ」という音を減らすための指定です。既定は波形をそのまま使い、必要なときにフェードを足します。指定時間の合計が音より長い場合は比率を保って両方を短くする案です。逆再生でも聴こえる順に適用します。</p>
   <h4>トラック全体を動かす</h4>
   <div class="snippet"><div class="codehead"><span>Rust 案 · オートメーショントラックと操作中のランプ</span><button data-copy="api13">コピー</button></div>
-<pre><code id="api13">let drums = song.track(kit, "x... x... x... x...")?;
+<pre><code id="api13">let drums = song.track(kick, "x... x... x... x...")?;
 let gain = Curve::linear([
     (beats(0), 0.2),
     (beats(4), 1.0),
@@ -1810,7 +1843,11 @@ let tone = kick.layer(Event::new("flash"));
 song.track(tone, "x... .... x... ....")?;
 
 let (mut control, mut engine) = song.prepare(32)?;
-audio_output.on_buffer(move |out: &amp;mut [f32]| engine.render(out));
+audio_output.on_buffer(move |out: &amp;mut [f32]| {
+    if engine.render(out).is_err() {
+        out.fill(0.0);
+    }
+});
 control.start()?;
 
 // アプリの更新ループで、届いた通知を取り出す
@@ -2263,7 +2300,7 @@ python3 verification/verify.py</code></pre></div>
     </tbody>
   </table></div>
   <p>名前付きの譜面では、<a href="#named-steps">試聴用の 4 マス</a>を基準に、A・B・D の順再生と逆再生、休みの 7 通りを各マスに指定しました。全 7⁴ = 2,401 通りを Rust で検査し、文字列と配列で同じ音、向き、休みになることを確かめます。ブラウザでは長い B の余韻、全休符、試聴の取り消し、生成コードのコンパイルも別途検査します。</p>
-  <h4>最優先　先読みとループを両立させる</h4>
+  <h4 id="tempo-boundary">最優先　先読みとループを両立させる</h4>
   <p>次は本体の実装時に通したい例です。48 kHz・120 BPM・4/4 の 1 小節を 2 周します。変更前の 2 周目の先頭は 96,000 フレームです。そこの音だけ 5 ms 早め、95,900 で曲を 60 BPM に変えます。別のトラックは 90 BPM・3/4 に固定します。</p>
   <ol class="flow">
     <li><b>95,760</b>2 周目の音を前倒しで発音。元の周とステップを記録。</li>
@@ -2271,6 +2308,7 @@ python3 verification/verify.py</code></pre></div>
     <li><b>96,000</b>90 BPM 固定のトラックは予定どおり次の小節を開始。</li>
     <li><b>96,100</b>曲の次の小節頭。前倒しした音は再発音しない。</li>
   </ol>
+  <p>ここでは 95,900 で初めて変更指示が届きます。あらかじめ譜面に書いた変更は、先読み時からテンポ計算に含めます。</p>
   <p>単純に 96,100 から 240 を引き直すと、すでに通過した 95,860 に同じ音を再予約してしまいます。候補はトラック、周回、列内の通し番号で識別して、抽選結果と時間の補正量、発音済みかどうかを保ちます。再計算で過去へ移った未発音の音は、変更が効く最初のフレームに寄せます。元の位置が秒指定ならテンポ変更で移動しません。前倒しは隣の周をまたげますが、存在しない 3 周目は先読みしません。</p>
   <p>一括と不規則なブロックで同じ操作を試し、前倒しした音の開始と通知がそれぞれ 95,760 の 1 回に限られるかを照合します。録音やライブ入力を含む再現には、シードのほかに入力 PCM、外部操作の時刻と値、生成器の初期状態が必要です。<a href="#scheduling">状態を持つクロージャの再実行</a>と、事前に確定した譜面の反復を区別します。</p>
   <h4>最優先　音声処理を止めないための設計案</h4>
@@ -2290,35 +2328,65 @@ python3 verification/verify.py</code></pre></div>
     </tbody>
   </table></div>
   <p class="note">本体の動作は実装後に判定します。ブラウザの図だけでは実機の処理時間、VST や AudioWorklet との同期、DSP の推定精度は測れません。</p>
-  <h3>ライブラリ化の前に検証したいこと</h3>
-  <p>以下は本体の実装時に確かめる項目です。第 7 章の発音順と第 8 章の WAV 出力の教材で実施するテストとは別に管理します。</p>
-  <div class="tbl"><table>
-    <thead><tr><th>対象</th><th>検証方法と判断基準</th></tr></thead>
-    <tbody>
-      <tr><td>最小構成</td><td>本体のみ、WAV 読み込み付き、解析クレート併用、両方の 4 構成をビルド。すべてで手持ちの PCM を渡せること。</td></tr>
-      <tr><td>トラック別出力</td><td>同じ初期状態、シード、入力 PCM から 1 周分を一括と可変長ブロックで出力し、各トラックの時刻・長さ・値が一致すること。参加ステムを出力配置に変換した和に各時刻のマスターを掛けた値がミックスと許容誤差内で一致すること。</td></tr>
-      <tr><td>チャンネルの順序</td><td>1 本ずつ異なる時刻に信号を入れ、各出力が変換行列の列と一致すること。5.1ch の側方と後方の取り違え、LFE だけの入力、逆相の左右、7.1ch の逆再生も検査する。</td></tr>
-      <tr><td>チャンネル数の混在</td><td>128 フレームで 1ch 入力、2ch ステム、6ch メインを同時に扱い、通知が 1 回だけ出ること。メインを 767 要素にした場合やステムだけ 127 フレームにした場合は、全出力と時計が変わる前に拒否すること。</td></tr>
-      <tr><td>メインからの除外</td><td>検出用入力だけに音を入れ、対象を無音にするとメインは無音で入力ステムは残ること。次に対象を鳴らし、除外前後でダッキング量が変わらないこと。</td></tr>
-      <tr><td>音量の独立性</td><td>マスターだけをゼロにしてもステム、キーの判定、イベントが変わらないこと。検出ゲインを変えてもキー自体のステムは変わらないこと。</td></tr>
-      <tr><td>外部パラメーター</td><td>48 kHz で 24,000 から 10 ms の線形変化を始め、24,480 で目標に到達すること。ボイス数とブロック長を変えて再確認し、途中の目標変更や同時発音も試す。</td></tr>
-      <tr><td>ダッキング</td><td>同じ波形を音源と外部入力のそれぞれから渡し、キーの出力を省いても対象の減衰が一致すること。しきい値未満、キーの切断、ブロックをまたぐ回復も比較する。</td></tr>
-      <tr><td>発音状態</td><td>連打、短音、チョーク、停止で残数を確認し、通知が欠落しても最新状態を読めること。出力先を増やしても通知が増えないこと。</td></tr>
-      <tr><td>連続出力</td><td>同じ譜面を一括、128、256、不規則なフレーム数で出力し、開始位置の欠落や重複がないこと。</td></tr>
-      <tr><td>先読み</td><td>48 kHz で 6,000 番の音を 5 ms 早めたとき、128・256・512・1,024 フレームのどの出力単位でも 5,760 番に 1 回だけ発音すること。</td></tr>
+  <h3 id="acceptance">本体の実装段階ごとの判定項目</h3>
+  <p><a href="#implementation-plan">実装計画</a>の各段階で、次の結果を確認します。判定対象は今後作るクレートです。教材で検証済みの範囲は<a href="#formal">形式検証の一覧</a>を参照してください。</p>
+  <div class="tbl checks"><table aria-label="実装段階ごとの判定項目">
+    <thead><tr><th scope="col">対象</th><th scope="col">検証方法と判断基準</th></tr></thead>
+    <tbody id="checks-1">
+      <tr><th scope="rowgroup" colspan="2">01　PCM とグリッド<a href="#stage-1">実装計画 01 へ</a></th></tr>
+      <tr><td>最初の 1 小節</td><td>48 kHz・120 BPM・4/4 で <a href="#first-pr">1 フレームの信号</a>をマス 0 と 8 に置く。文字列と配列の出力は両方とも 96,000 フレーム。0 と 48,000 だけが 0.5 になり、ほかは無音。</td></tr>
+      <tr><td>入力検査</td><td>レート 0、空の素材、非有限 PCM、無効な分割数、発音位置の重複と範囲外を区別する。空の発音位置配列は、長さのある全休符として受理する。</td></tr>
+    </tbody>
+    <tbody id="checks-2">
+      <tr><th scope="rowgroup" colspan="2">02　音と譜面<a href="#stage-2">実装計画 02 へ</a></th></tr>
+      <tr><td>名前付きの譜面</td><td><code>A ~B . D</code> を 2 周し、B だけが毎回逆向きになること。B を休符に替えても D の位置は同じ。B を持たない Kit に渡すと最初の発音前に失敗する。</td></tr>
+      <tr><td>ループの入れ子</td><td>120 BPM・4/4・48 kHz で A、A、B を 2 周させ、288,000 フレームで 2 周目の A が 1 回だけ始まり、576,000 で 3 周目が始まらないこと。別トラックはそのまま続く。</td></tr>
+      <tr><td>範囲と終了</td><td>16 分割の 4..8 を 4 回鳴らし、次の列が 1 小節後に始まること。余韻、休符だけの区間、無限反復の一括出力と、空区間のエラーも確認する。</td></tr>
+      <tr><td>合成と休符</td><td><a href="#wrap">片方だけを反転してから全体を反転</a>すると、その枝だけ順再生になる。休符では <code>map_hits</code> と Tone は呼ばれず、<code>None</code> 以降は生成を止める。</td></tr>
+      <tr><td>折り返し</td><td>1 マスの周期は 1、2 マスは交互。<code>A ~B . D</code> は 6 マスで 1 周。内側が 6 マス × 2 周、続く列が 4 マスなら、全体の折り返しは 30 マス。端を重ねず、0 周・周期のオーバーフロー・無限列の二重反復は拒否する。</td></tr>
+      <tr><td>速度とフェード</td><td>48 kHz の 1 秒の音を 2 倍速にすると 24,000 フレームで終了。3 ms のフェードインは聴こえる順に 144 フレーム。1 音ごとに初期化し、余韻は休符でも保つ。</td></tr>
+    </tbody>
+    <tbody id="checks-3">
+      <tr><th scope="rowgroup" colspan="2">03　トラックの時計と先読み<a href="#stage-3">実装計画 03 へ</a></th></tr>
       <tr><td>トラック別の拍</td><td>48 kHz、4/4 で 120 BPM・16 分割と 90 BPM・12 分割を同時に開始。拍頭はそれぞれ 24,000 と 32,000 フレーム間隔で、小節頭は 384,000 で再び揃うこと。分割数だけを変えても小節長を保つこと。</td></tr>
-      <tr><td>ループの入れ子</td><td>120 BPM・4/4・48 kHz で A、A、B を 2 周させ、288,000 フレームで 2 周目の A が 1 回だけ始まり、576,000 で 3 周目が始まらないこと。別トラックはそのまま続き、出力ブロックの長さに依存しないこと。</td></tr>
-      <tr><td>範囲と終了</td><td>16 分割の 4..8 を 4 回鳴らし、次の列が 1 小節後に始まること。余韻、休符だけの区間、途中のテンポ変更、無限反復の一括出力と、空区間のエラーも確認する。</td></tr>
-      <tr><td>テンポの独立性</td><td>曲を 120 から 60 BPM に変えても、90 BPM 固定のトラックでは拍と拍指定のカーブが元の速さで進むこと。追従に戻す境界で重複・欠落がなく、ブロック長を変えてもステムが揃うこと。</td></tr>
-      <tr><td>変化の境界</td><td>テンポ変更や方向転換を発音時刻の直前・同時・直後に入れ、現在の音と次の音の扱いを比較する。</td></tr>
-      <tr><td>名前付きの譜面</td><td><code>A ~B . D</code> を 2 周し、B だけが毎回逆向きになること。B を見送っても D の位置が変わらず、曲頭や周回をまたいでも名前と向きが混ざらないこと。</td></tr>
+      <tr><td>先読み</td><td>48 kHz で 6,000 番の音を 5 ms 早めたとき、128・256・512・1,024 フレームのどの出力単位でも 5,760 番に 1 回だけ発音すること。</td></tr>
+      <tr><td>テンポの独立性</td><td>ループ途中で曲を 120 から 60 BPM に変えても、90 BPM 固定の拍と秒指定の予定は維持する。追従へ戻す境界で重複・欠落がない。120 から 140 BPM へ 2 秒で線形に変えると 13/3 拍進む。</td></tr>
+      <tr><td>乱数の再現性</td><td>同じシードで先読みの区切り方を変え、音の選択・強弱・時刻が一致すること。音の抽選だけを変えても時刻は変わらず、確率で見送ったマスは音選びの順番を消費しない。</td></tr>
+      <tr><td>変化の境界</td><td><a href="#tempo-boundary">95,900 でテンポを変更</a>しても 95,760 の発音は 1 回だけ。変更が発音の直前・同時・直後でも、確定済みの発音を再予約しない。</td></tr>
+    </tbody>
+    <tbody id="checks-4">
+      <tr><th scope="rowgroup" colspan="2">04　連続出力<a href="#stage-4">実装計画 04 へ</a></th></tr>
+      <tr><td>連続出力</td><td>02 の入れ子のループと 03 のテンポ変更を、一括、128、256、不規則なフレーム数で出力する。発音の位置・順番・回数も、出力 PCM もすべて一致する。</td></tr>
       <tr><td>分割と反転</td><td>空区間、範囲外、1 フレームだけの区間を試す。ステレオの左右が入れ替わらず、隣の区間を読まないこと。</td></tr>
-      <tr><td>乱数の再現性</td><td>同じシードでブロック長を変え、音の選択・強弱・時刻が一致すること。音の抽選だけを変えて時刻が変わらないこと。</td></tr>
-      <tr><td>状態とイベント</td><td>切り替えと発音が同時なら状態を先に反映する案を試す。通知だけのトラックでは PCM に音が加わらず、同じ位置で通知が重複しないこと。</td></tr>
-      <tr><td>組み込み時の負荷</td><td>最大同時発音と頻繁なパラメータ変更を組み合わせ、音切れ、処理時間、動的なメモリ確保の有無を測る。</td></tr>
+      <tr><td>出力の検査</td><td>0 フレームの要求で時計を進めない。ステレオ出力の要素数が奇数ならバッファも時刻も変えずに失敗する。44.1 kHz の 1 秒の信号を 48 kHz で再生しても長さは 1 秒。</td></tr>
+      <tr><td>最後の発音</td><td>生成器が終了した後も、遅らせた最後の音を<a href="#migration">位置 512</a>に保持する。区間の途中で早く鳴らしたり、予約を捨てたりしない。</td></tr>
+      <tr><td>停止と容量</td><td>上限 32 ボイスで 33 音目を同時に要求したら、新しい音だけを見送って数える。全停止と再準備の後、以前の世代の予約は発音しない。</td></tr>
+      <tr><td>組み込み時の負荷</td><td>最大同時発音と頻繁なテンポ変更を組み合わせ、音切れ、処理時間、動的なメモリ確保の有無を測る。</td></tr>
+    </tbody>
+    <tbody id="checks-5">
+      <tr><th scope="rowgroup" colspan="2">05　ステムと配置<a href="#stage-5">実装計画 05 へ</a></th></tr>
+      <tr><td>トラック別出力</td><td>同じ初期状態、シード、入力 PCM から 1 周分を一括と可変長ブロックで出力し、各トラックの時刻・長さ・値が一致すること。参加ステムを出力配置に変換した和に各時刻のマスターを掛けた値がミックスと一致すること。比較は同じ係数・登録順・精度・丸め位置で行う。</td></tr>
+      <tr><td>チャンネルの順序</td><td>1 本ずつ異なる時刻に信号を入れ、各出力が変換行列の列と一致すること。5.1ch の側方と後方の取り違え、LFE だけの入力、逆相の左右、7.1ch の逆再生も検査する。</td></tr>
+      <tr><td>チャンネル数の混在</td><td>128 フレームで 1ch 入力、2ch ステム、6ch メインを同時に扱い、時計は 128 フレームだけ進む。メインを 767 要素にした場合やステムだけ 127 フレームにした場合は、全出力と時計が変わる前に拒否すること。</td></tr>
+      <tr><td>音量の独立性</td><td>Tone が 0.5、トラックが 0.8、マスターが 0.75 のときステムは 0.4 倍、ミックスは 0.3 倍。マスターだけを 0 にしてもステムの値は変わらない。</td></tr>
+    </tbody>
+    <tbody id="checks-6">
+      <tr><th scope="rowgroup" colspan="2">06　操作・監視とダッキング<a href="#stage-6">実装計画 06 へ</a></th></tr>
+      <tr><td>外部パラメーター</td><td>48 kHz で 24,000 から 10 ms の線形変化を始め、24,480 で目標に到達すること。ボイス数とブロック長を変えて再確認し、途中の目標変更や同時発音も試す。90 BPM 固定のトラックでは曲のテンポが変わっても拍指定のカーブの速さを保つ。</td></tr>
+      <tr><td>ダッキング</td><td>同じ波形を音源と外部入力のそれぞれから渡し、キーの出力を省いても対象の減衰が一致すること。しきい値未満、キーの切断、ブロックをまたぐ回復も比較する。</td></tr>
+      <tr><td>メインからの除外</td><td>検出用入力だけに音を入れ、対象を無音にするとメインは無音で入力ステムは残ること。次に対象を鳴らし、除外前後でダッキング量が変わらないこと。</td></tr>
+      <tr><td>発音状態</td><td>連打、短音、チョーク、停止で残数を確認し、通知が欠落しても最新状態を読めること。出力先を増やしても通知が増えないこと。</td></tr>
+      <tr><td>状態とイベント</td><td>切り替えと発音が同時なら状態を先に反映する。通知専用のトラックは無音。05 の 1・2・6ch 混在時も 1 回の発音指示への通知は 1 件。検出ゲインはキーのステムに、マスターは判定値や通知に影響しない。</td></tr>
+      <tr><td>ホスト接続</td><td>700 フレームの要求を 512 と 188 に分け、位置 512 の指示が後半の先頭に 1 回だけ届く。Wasm で各チャンネルの並びを、VST でメインと個別出力への意図しない二重送出がないことを確かめる。</td></tr>
+    </tbody>
+    <tbody id="checks-7">
+      <tr><th scope="rowgroup" colspan="2">07　任意機能と解析<a href="#stage-7">実装計画 07 へ</a></th></tr>
+      <tr><td>最小構成</td><td>本体のみ、WAV 読み込み付き、解析クレート併用、両方の 4 構成をビルド。すべてで手持ちの PCM を渡せること。</td></tr>
+      <tr><td>基準信号</td><td>48 kHz で 440 Hz の正弦波 2 秒と 24,000 フレーム間隔の打音 16 回を個別に解析する。計画上の基準は単音の誤差 10 セント以内、打音列の候補に 120 BPM（±1 BPM）が含まれること。先頭に 4,800 フレームの無音を加えると対応する拍位置が解析の 1 刻み以内の誤差で同じだけ移動する。実録音は別に評価する。</td></tr>
+      <tr><td>音の境界と推定</td><td>正解付き素材で、切り出し位置の誤差、ループの継ぎ目、音程のセント誤差、BPM の半分・倍の誤り、拍のずれと漏れを別々に記録する。無音のみなら推定なし。</td></tr>
+      <tr><td>再利用</td><td>解析した素材とレート・配置・方式の版が一致するときだけ保存結果を再利用し、手動で直した位置は再解析で上書きしない。</td></tr>
     </tbody>
   </table></div>
-  <p>設計上の次の判断は、テンポ変更をいつ反映するか、ループ境界での余韻の扱いをどこまで選べるようにするか、ピッチを保つ時間伸縮をどの段階で提供するかです。まずは PCM だけで動く経路を基準に、各機能を独立に比較できます。</p>
 </section>
 <section id="dsp">
   <span class="chapter">10 &nbsp; / &nbsp; OFFLINE DSP</span>
@@ -2506,6 +2574,109 @@ song.track(tone, "x... .... .... ....")?;</code></pre></div>
     <li>librosa の <a href="https://librosa.org/doc/0.11.0/generated/librosa.feature.tempo.html">テンポ推定</a>と<a href="https://librosa.org/doc/0.11.0/generated/librosa.beat.beat_track.html">動的計画法による拍追跡</a></li>
     <li><a href="https://pypi.org/project/crepe/0.0.16/">CREPE の配布資料</a> と <a href="https://arxiv.org/abs/1802.06182">原論文</a></li>
   </ul>
+</section>
+<section id="implementation-plan">
+  <span class="chapter">11 &nbsp; / &nbsp; IMPLEMENTATION PLAN</span>
+  <h2>実装計画と完了条件</h2>
+  <p class="lead">最初の目標は、利用者が渡した 1 音を 1 小節に 2 回置き、発音位置まで正しい PCM を返すことです。そこから同じ譜面を、異なるテンポのトラックや可変長の出力にも使えるようにします。</p>
+  <div class="callout"><strong>現在地　設計レビュー完了・本体の実装前</strong><br>
+    動くのはブラウザのデモ、<a href="#contract-test">発音ログ</a>、<a href="#example">WAV 教材</a>です。<a href="#formal">Kani の保証範囲</a>もこれらの Rust コードに限ります。以下のファイル名・コマンドは本体を作るときの配置と実行例です。</div>
+  <h3>最初のリリースに含める範囲</h3>
+  <p><strong>段階 01〜04 を初版の範囲とします。</strong> モノラルとステレオの PCM、文字列と配列の譜面、トラックごとの時計、一括と連続出力を提供します。05 と 06 で入出力と外部制御を広げます。07 の素材解析は 01 の入力形式が決まれば独立して進められます。</p>
+  <ol class="flow">
+    <li><b><a href="#stage-1">1 小節を出す</a></b>波形を受け取り、指定位置に加算する。</li>
+    <li><b><a href="#stage-2">音と譜面を替える</a></b>合成・休符・反転と 2 段階のループ。</li>
+    <li><b><a href="#stage-3">時計を分ける</a></b>異なる BPM と先読みを両立する。</li>
+    <li><b><a href="#stage-4">連続して鳴らす</a></b>どこで区切っても同じフレームを返す。</li>
+  </ol>
+  <p class="note">拡張の着手順　<a href="#stage-5">05　ステムと外部入力</a> → <a href="#stage-6">06　外部制御とダッキング</a>　／　<a href="#stage-7">07　任意の WAV 入力と DSP</a></p>
+
+  <h3 id="first-pr">最初の変更で通すコード</h3>
+  <p>ルートに Cargo ワークスペース、<code>crates/sequencer</code> に本体を置きます。最初に外部利用者と同じ <code>prelude</code> から次の例をコンパイルします。1 フレームの信号なら、発音が 1 フレームずれた場合も、意図しない音が加わった場合も分かります。</p>
+  <div class="snippet"><div class="codehead"><span>実装後の受け入れ例 · crates/sequencer/tests/first_bar.rs</span><button data-copy="firstBarContract">コピー</button></div>
+<pre><code id="firstBarContract">use sequencer::prelude::*;
+
+#[test]
+fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
+    let click = Sample::mono(vec![0.5], 48_000)?;
+    let mut song = Sequencer::new(48_000, 120.0)?;
+    song.track(click, "x... .... x... ....")?;
+
+    let mut expected = vec![0.0_f32; 96_000];
+    expected[0] = 0.5;
+    expected[48_000] = 0.5;
+    assert_eq!(song.render_bars(1)?, expected);
+    Ok(())
+}</code></pre></div>
+  <p>4/4 の 1 小節は 2 秒。16 等分の 1 マスは 6,000 フレームです。<code>Grid::at(16, [0, 8])?</code> に替えても同じ出力にします。<code>cargo test -p sequencer --no-default-features --test first_bar</code> で、ファイルもデバイスも使わず実行できることが最初の完了条件です。</p>
+
+  <h3 id="decisions">実装前に決めた境界</h3>
+  <dl class="decisions">
+    <dt>音と譜面</dt><dd><a href="#contract">Tone::trigger と Sequence::next_step</a> だけをそれぞれ必須にします。<code>tone_fn</code>、<code>generate</code>、<code>map_hits</code> を先に使えます。発音のたびに子へ設定を渡し、変更はその枝に限定します。拍をフレームへ換算する処理はエンジンに置きます。</dd>
+    <dt>所有権と再実行</dt><dd>曲は登録した音と列を所有します。<code>render_bars</code>、<code>render_bars_to</code>、<code>prepare</code> は曲を消費し、状態を持つクロージャも一度だけ移します。比較用の曲は同じ素材・初期値・シードから作り直します。ミックスとステムを両方取る場合は同じ呼び出しで要求します。</dd>
+    <dt>テンポの反映</dt><dd>譜面の変更は指定拍、<code>Apply::NextBar</code> は対象の次の小節頭、即時操作は次に処理できるフレームで反映します。変更前に進んだ拍の端数を保ち、未発音の拍指定だけを再計算します。秒指定、固定 BPM の別トラック、鳴っている音の速度はそのままです。</dd>
+    <dt>周回と余韻</dt><dd>既定は先頭へ戻ります。折り返しでは両端を重ねず、<a href="#loop-mode">A B C D C B</a> が 1 周です。トラックは内側の有限な演奏全体に方式を適用します。連続再生では予約と余韻を残し、一括出力は指定範囲の終端で切ります。波形の逆再生は発音ごとの指定です。</dd>
+    <dt>出力とエラー</dt><dd>一括出力とブロック処理は同じ区間規則 <code>[start, stop)</code> を使います。出力先の不一致は書き込み前にエラーを返し、時計を進めません。発音枠が足りない場合は新しいボイスだけを見送り、発生件数を記録します。<a href="#runtime">アプリ側の処理例</a>ではエラー時に出力を無音にします。</dd>
+    <dt>速度と音程</dt><dd>初版の <code>speed</code> は波形を読む速さと音程を一緒に変えます。長さを保つピッチシフトと音程を保つ時間伸縮は追加の再生処理です。未対応時は準備までにエラーを返します。単音を BPM に合わせて自動伸縮する処理は保留します。</dd>
+  </dl>
+
+  <h3 id="milestones">どの順に何を作るか</h3>
+  <p>各段階の「判定項目」から第 9 章の具体例へ移動できます。実装先は本体の <code>src/</code> を基準にしています。先に<a href="#migration">教材と本体で処理が変わる 3 か所</a>を確認してください。</p>
+  <ol class="stages">
+    <li id="stage-1">
+      <h4>01　PCM から 1 小節を作る</h4>
+      <p><code>sample.rs</code> で波形・レート・配置と区間を検査し、読み取り専用の PCM を共有します。<code>grid.rs</code> で文字列と位置配列を同じマス列にします。<code>voice.rs</code> と <code>engine.rs</code> で順再生、同時発音の加算、固定テンポでの一括出力をつなぎます。まず内部で区間を描画し、04 で同じ処理を外部から呼べるようにします。</p>
+      <p><strong>完了</strong>　<a href="#first-pr">最初の例</a>が通り、無音のマスには新しい音が入りません。空の素材、レート 0、範囲外の位置は処理前に原因が分かります。<a href="#checks-1">判定項目 01</a></p>
+    </li>
+    <li id="stage-2">
+      <h4>02　音とタイミングを独立に差し替える</h4>
+      <p><code>tone.rs</code> と <code>sequence.rs</code> にトレイトとクロージャの入口を置きます。Kit、重ね合わせ、ゲイン、速度、フェード、波形の反転、拍・秒・休符を追加します。単音プレーヤーでも同じボイス処理を使います。<code>pattern.rs</code> は切り出し、連結、有限回・無限の周回を扱います。列の終端を判定できない生成器は、有限区間を記録してから反転します。</p>
+      <p><strong>完了</strong>　<a href="#closures">クロージャだけで 3 回ごとにアクセント</a>を付けられます。<code>A ~B . D</code> の折り返しを 2 周すると、500 ms 刻みで 6 秒、8 発音。トラック側の反復を重ねても休符と波形の向きが保たれます。<a href="#checks-2">判定項目 02</a></p>
+    </li>
+    <li id="stage-3">
+      <h4>03　独立した時計と予約を組み合わせる</h4>
+      <p><code>transport.rs</code> は曲への追従と固定 BPM、拍子、分割、テンポの切り替えとランプを扱います。<code>schedule.rs</code> は生成番号と抽選結果を保持し、時刻補正後に並べます。03 では区間と変更時刻を直接渡して時計を検証し、04 でアプリからの操作につなぎます。交互・指定順・ランダムな音選びと、入れ子、確率、強弱、時刻のゆらぎは別々に組み合わせます。</p>
+      <p><strong>完了</strong>　<a href="#tempo-boundary">先読み中のテンポ変更</a>で、前倒しした音は 95,760 で 1 回だけ鳴ります。90 BPM・3/4 固定の小節頭は 96,000、変更した曲の小節頭は 96,100 です。<a href="#checks-3">判定項目 03</a></p>
+    </li>
+    <li id="stage-4">
+      <h4>04　同じ処理で一括とブロックを返す</h4>
+      <p><code>engine.rs</code> に再生位置、ボイス、予約の状態を残し、<code>render_bars</code> でも同じ処理を繰り返します。<code>layout.rs</code> でモノラルとステレオを扱い、素材レートの差は読み取り位置で吸収します。<code>control.rs</code> で開始・停止・テンポ操作と、指定フレームで共有値を 1 回更新する仕組みを作ります。</p>
+      <p><strong>完了</strong>　再生中の通常経路に確保・待機・ファイル操作がなく、128、256、不規則長のどれで区切っても出力と発音位置が一括版と一致します。停止は制御キューが満杯でも届きます。<a href="#checks-4">判定項目 04</a>　<a href="#release-checks">初版の判定</a></p>
+    </li>
+    <li id="stage-5">
+      <h4>05　トラック別の入出力とサラウンドを加える</h4>
+      <p><code>io.rs</code> と <code>mix.rs</code> に、入力トラック、ステム、メインへの参加設定、配置変換を追加します。5.1 の側方と後方、7.1、独立した複数チャンネルを区別します。<a href="#stem-io">曲の指定範囲と可変長ブロック</a>の両方で、入力と出力をフレーム数で照合します。</p>
+      <p><strong>完了</strong>　入力 1ch、ステム 2ch、メイン 6ch を一度に処理でき、不正な長さは書き込み前に拒否します。マスターを 0 にしてもステムは残ります。<a href="#checks-5">判定項目 05</a></p>
+    </li>
+    <li id="stage-6">
+      <h4>06　演奏中の操作とアプリへの接続を仕上げる</h4>
+      <p><code>event.rs</code> に通知とボイス監視を追加し、状態切り替え、外部トリガー、チョークをつなぎます。<code>control.rs</code> に Tone とトラックのパラメーター、カーブ、平滑化を追加します。通常のトラック音量を反映した後、ステムを取り出す前にダッキングを挟みます。ネイティブ、<a href="#worklet">AudioWorklet</a>、<a href="#plugin-output">VST 音源</a>の接続例は本体の外に置きます。</p>
+      <p><strong>完了</strong>　入力をメインから外しても検出が働き、マスターは検出結果に影響しません。イベントと実際に鳴っているボイスを別々に観測でき、通知の欠落から復旧できます。<a href="#checks-6">判定項目 06</a></p>
+    </li>
+    <li id="stage-7">
+      <h4>07　WAV 入力とオフライン解析を個別に提供する</h4>
+      <p>本体の <code>wav</code> 機能はデコードまで。別の <code>crates/sequencer-dsp</code> は PCM を受け取り、等分・ランダム・発音点での分割、ゼロクロス、ループ点、基準音程、BPM と拍位置の候補を返します。どちらのクレートも他方を必須依存にしません。</p>
+      <p><strong>完了</strong>　既知の信号で位置と推定誤差を報告し、無音では手入力に戻れます。保存した区間と推定値を解析環境のない再生側で再利用できます。<a href="#checks-7">判定項目 07</a></p>
+    </li>
+  </ol>
+  <p><strong>その後の拡張</strong>　音程と長さを独立に動かす処理は、遅延・音質・計算量を測ってから再生側に追加します。<a href="#dynamic-mix">HDR を参考にした動的ミックス</a>はダッキング後、ステム出力前の候補です。基本の利用にバス構築は要求しません。デバイス管理、VST ホスト、後段のエフェクトはアプリが担当します。</p>
+
+  <h3 id="migration">教材のコードを移すときの注意点</h3>
+  <p><a href="./api_contract.rs">発音ログの教材</a>で使った計算のうち、次の 3 か所は本体の寿命と時間単位に合わせて変更します。</p>
+  <ul>
+    <li><strong>波形の寿命。</strong> <code>ctx.play(&amp;sample)</code> に渡した参照は発音処理の中だけで使います。ボイスは読み取り専用 PCM の共有ハンドルと区間、読み取り位置を保持します。最終参照の破棄に伴う大きな解放は制御側で行います。</li>
+    <li><strong>フレームへの変換。</strong> 教材の <code>step_frames</code> は 1 ms を 48 フレームに固定しています。本体は指定レートと積算した時刻から変換します。44.1 kHz で 1 ms のステップを 1,000 個進めたとき、終端は 44,100 です。各ステップを 44 に丸めて足すと 100 フレーム早く終わります。</li>
+    <li><strong>列の終了と予約。</strong> 教材の <code>ready_count</code> は列が終了すると残りの予約をまとめてログに出せます。連続出力では <code>None</code> の後も、現在の区間の終端以降にある予約を保持します。たとえば最終音の確定位置が 512 なら、区間 <code>[0, 512)</code> には出さず次の区間の先頭で 1 回だけ開始します。予約の整列には準備済みの領域と生成番号を使います。</li>
+  </ul>
+
+  <h3 id="release-checks">初版を完成と判断する条件</h3>
+  <ol>
+    <li><strong>実装を直接検証する。</strong> <a href="#formal">既存の Kani 検証</a>を維持し、本体を作った段階から <code>cargo kani -p sequencer</code> も CI に加えます。教材から移す <code>LoopPlan</code>、<code>window</code>、<code>scheduled_frame</code> は本体の関数に対して同じ性質を検証します。新しい時計では、予約済み・発音済みの状態遷移と区間の分割で同じ候補を二度消費しないことを優先します。</li>
+    <li><strong>証明の範囲を残す。</strong> 整数の範囲、配列長、ループ展開数と根拠を記録し、境界の到達も確認します。反例、展開不足、未解決、対象の実行漏れが残ったら該当段階を完了にしません。教材の成功件数を本体の保証には数えません。</li>
+    <li><strong>実際の利用経路をつなぐ。</strong> 01〜04 の判定項目と <code>cargo test -p sequencer --no-default-features</code> を通します。外部から使うコード例、任意のクロージャを含む演奏、実機の処理時間は個別に確認します。同じビルド・素材・初期状態・シード・操作時刻で、ブロック長だけを変えた場合の PCM と発音ログを完全一致で照合します。</li>
+    <li><strong>負荷と制限を明記する。</strong> 測定した機器、レート、ブロック長、同時発音数、最大処理時間、枠不足の件数を記録します。48 kHz・256 フレームなら 1 回の期限は約 5.33 ms。対応を表明する条件で期限超過や意図しない欠落があれば、原因を直すか対応範囲を見直します。</li>
+  </ol>
+  <p class="note">05〜07 はそれぞれの判定項目を通してから対応機能に加えます。フレーム位置、出力順、エラー時の状態を変える場合は、該当する例・判定項目・検証関数を一緒に更新します。</p>
 </section>
 <footer><span>Sequencer &nbsp; / &nbsp; Rust 設計資料</span><a href="#dx">先頭へ戻る ↑</a></footer>
 </main>

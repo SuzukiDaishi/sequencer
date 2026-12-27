@@ -2,9 +2,15 @@
 
 手元の波形を並べて、Rust からリズムや音の鳴らし方を制御するライブラリの設計プロジェクトです。ブラウザで 1 小節を編集・試聴し、同じ設定の Rust コードを保存して WAV に書き出せます。
 
-**[設計資料とデモを開く](https://suzukidaishi.github.io/sequencer/)** · [API の検討メモ](docs/README.md) · [形式検証の結果](https://github.com/SuzukiDaishi/sequencer/actions/workflows/verify.yml)
+**[設計資料とデモを開く](https://suzukidaishi.github.io/sequencer/)** · [実装計画と完了条件](https://suzukidaishi.github.io/sequencer/#implementation-plan) · [API の検討メモ](docs/README.md) · [形式検証の結果](https://github.com/SuzukiDaishi/sequencer/actions/workflows/verify.yml)
 
 現在は API の設計段階です。公開クレートや `Cargo.toml` はまだありません。[設計資料](docs/index.html)はローカルでもブラウザで開けます。試聴に Rust や CodeGraph は不要です。
+
+## 実装の進め方
+
+[最初の変更](https://suzukidaishi.github.io/sequencer/#first-pr)では、1 フレームの PCM を 1 小節に 2 回置きます。48 kHz・120 BPM・4/4 なら、96,000 フレームのうち位置 0 と 48,000 だけで鳴ります。
+
+初版では、ここから音と譜面の合成、トラック別の時計とループ、モノラル・ステレオの連続出力までを作ります。一括出力と可変長ブロックで発音位置と PCM が一致することが[初版の完了条件](https://suzukidaishi.github.io/sequencer/#release-checks)です。ステム・外部制御・解析の着手順と判定項目は[第 11 章](https://suzukidaishi.github.io/sequencer/#milestones)にあります。
 
 ## A → 逆B → 休 → D を試す
 
