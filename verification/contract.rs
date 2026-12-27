@@ -4,6 +4,42 @@ use super::*;
 
 #[kani::proof]
 #[kani::solver(kissat)]
+fn subdivision_boundaries_keep_the_beat() {
+    // 試聴の 120 BPM・16 マス。選択幅と子の数は独立、休符も同じ幅。
+    let (width, count, i): (u64, u64, u64) = kani::any();
+    kani::assume((1..=16).contains(&width) && (1..=16).contains(&count) && i < count);
+    let span = width * 6_000;
+    let start = split_boundary(span, count, i).unwrap();
+    let end = split_boundary(span, count, i + 1).unwrap();
+    assert!(start < end && end <= span);
+    assert_eq!(start == 0, i == 0);
+    assert_eq!(end == span, i + 1 == count);
+    assert!(2 * (end * count).abs_diff(span * (i + 1)) <= count);
+    kani::cover!(
+        width == 4 && count == 7 && end - start == 3429,
+        "non-integral septuplet"
+    );
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn subdivisions_are_disjoint_and_use_original_indices() {
+    // 先に 1 区間を追加した 16 マスの譜面。2 区間目は usize 全域から選ぶ。
+    // 配列から一括で Vec に移し、挿入済みの 1 区間だけを探索・集計する。
+    let (a, b, c, d): (usize, usize, usize, usize) = kani::any();
+    kani::assume(a < b && b <= 16);
+    let pattern = Pattern::new(Vec::from([None; 16]))
+        .subdivide_range(a..b, Pattern::new(Vec::from([None; 3])))
+        .unwrap();
+    let result = pattern.subdivision_index(&(c..d));
+    let ok = c < d && d <= 16 && (d <= a || b <= c);
+    assert_eq!(result.ok(), ok.then_some(usize::from(c >= b)));
+    assert_eq!(pattern.expanded_len(), Ok(16 - (b - a) + 3));
+    kani::cover!(b == c && result == Ok(1), "adjacent ranges");
+}
+
+#[kani::proof]
+#[kani::solver(kissat)]
 fn shift_matches_signed_time() {
     let (next, delta, early, end): (u64, i64, u64, u64) = kani::any();
     // 仕様は符号付きの広い型で書く。i64::MIN の絶対値も表せる。
@@ -62,12 +98,13 @@ fn unexamined_hits_cannot_land_in_the_closed_prefix() {
 #[kani::proof]
 #[kani::solver(kissat)]
 fn advancing_preserves_clock_invariant() {
-    let (next, index, duration): (u64, u64, u32) = kani::any();
+    let (next, index, frames): (u64, u64, u64) = kani::any();
     // (0, 0) から始まり、休符も含めて各マスで維持する帰納的不変条件。
     kani::assume(index <= next);
-    let expected = u128::from(next) + u128::from(duration) * 48;
-    let result = step_frames(ms(duration)).and_then(|frames| advance(next, index, frames));
-    if duration == 0 || expected > u128::from(u64::MAX) {
+    // 連符の幅には 1 ms (48 フレーム) の倍数でない値も含まれる。
+    let expected = u128::from(next) + u128::from(frames);
+    let result = advance(next, index, frames);
+    if frames == 0 || expected > u128::from(u64::MAX) {
         assert!(result.is_err());
     } else {
         let (after, step) = result.unwrap();
@@ -161,15 +198,18 @@ fn repeating_a_finite_pattern() {
         Cue::Reverse('B').hit(),
         Cue::Rest.hit(),
     ];
-    let pattern = Pattern {
-        slots,
-        loops: Vec::new(),
-    }
-    .looped(Loop::Times(1), LoopMode::PingPong)
-    .unwrap()
-    .looped(Loop::Times(times), LoopMode::PingPong)
-    .unwrap();
-    let step = pattern.step_at(index, ms(500));
+    let pattern = Pattern::new(slots)
+        .looped(Loop::Times(1), LoopMode::PingPong)
+        .unwrap()
+        .looped(Loop::Times(times), LoopMode::PingPong)
+        .unwrap();
+    // 展開済みの譜面を使い、ループ計算と読み出しを検証する。
+    let slot = |i: usize| Step {
+        hit: pattern.slots[i],
+        advance: ms(500),
+    };
+    let steps = [slot(0), slot(1), slot(2)];
+    let step = step_at(&steps, &pattern.loops, index);
     if index / 6 >= times {
         assert!(step.is_none());
         return;
@@ -225,7 +265,7 @@ fn map_only_touches_hits() {
     })
     .next_step(StepContext { index })
     .unwrap();
-    assert_eq!(result.advance.0, duration);
+    assert_eq!(result.advance, ms(duration));
     assert_eq!(calls, if rest { 0 } else { 1 });
     assert_eq!(result.hit.map(|h| h.reversed), (!rest).then_some(!reversed));
 }
@@ -370,19 +410,20 @@ fn named_pattern_preserves_rests_until_the_last_cycle() {
         Cue::Rest.hit(),
         Cue::Play('D').hit(),
     ];
-    let pattern = Pattern {
-        slots,
-        loops: Vec::new(),
-    }
-    .repeat(times)
-    .unwrap();
-    let step = pattern.step_at(index, ms(500));
+    let pattern = Pattern::new(slots).repeat(times).unwrap();
+    // 展開済みの譜面を使い、ループ計算と読み出しを検証する。
+    let slot = |i: usize| Step {
+        hit: pattern.slots[i],
+        advance: ms(500),
+    };
+    let steps = [slot(0), slot(1), slot(2), slot(3)];
+    let step = step_at(&steps, &pattern.loops, index);
     if index / 4 >= times {
         assert!(step.is_none());
         return;
     }
     let step = step.unwrap();
-    assert_eq!(step.advance.0, 500);
+    assert_eq!(step.advance, ms(500));
     let expected = match index % 4 {
         0 => Some(('A', false)),
         1 => Some(('B', true)),

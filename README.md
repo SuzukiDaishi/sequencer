@@ -51,6 +51,18 @@ rustc --edition=2021 docs/api_contract.rs -o "$workdir/demo"
 
 音をファイルで聴くには、[第 8 章](https://suzukidaishi.github.io/sequencer/#example)から別の教材 `render.rs` を保存してください。こちらは 3 トラックのドラム譜面から `bar.wav` を作ります。
 
+## 一部だけ細かく刻む
+
+[範囲を選んで試聴する](https://suzukidaishi.github.io/sequencer/#subdivide-range)と、16 マスのうち 2 拍目だけを 8 等分したハイハットと、元の譜面を聴き比べられます。次は公開 API 案です。
+
+```rust
+let base = Grid::parse(16, "x.x. x.x. x.x. x.x.")?;
+let fill = Grid::parse(8, "xxxx xxxx")?;
+song.track(hat, base.subdivide_range(4..8, fill)?)?;
+```
+
+位置は 0 始まりです。`4..8` 全体を子の譜面で置き換えます。120 BPM・4/4 なら 500 ms から 62.5 ms 刻みで 8 回鳴り、3 拍目は元の 1,000 ms から始まります。[Rust 教材](docs/api_contract.rs)でも `kit.pattern` で作った譜面を同じ `subdivide_range` で組み合わせられます。
+
 ## Step を越える音の扱いを選ぶ
 
 [余韻を聴き比べる](https://suzukidaishi.github.io/sequencer/#tone-tail)では、1 音ずつ設定を変えられます。指定を省くと素材の終わりまで鳴ります。

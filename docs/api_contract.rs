@@ -1,10 +1,11 @@
 //! 第 7 章の API を試すための独立した教材。音声の代わりに発音記録を出力する。
 //! rustc --edition=2021 api_contract.rs -o demo && ./demo
 //! rustc --edition=2021 --test api_contract.rs -o checks && ./checks
-//! 時刻は 48 kHz・整数ミリ秒限定。Vec を使うオフライン検証用で、実時間処理用ではない。
+//! 48 kHz のフレーム単位で時刻を扱う。Vec を使うオフライン検証用で、実時間処理用ではない。
 //! リポジトリ全体の形式検証は python3 verification/verify.py で実行する。
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 
 #[cfg(kani)]
 #[path = "../verification/contract.rs"]
@@ -42,7 +43,7 @@ pub enum Ease {
 enum Tail {
     Natural,
     Cut,
-    Fade(Millis, Ease),
+    Fade(Frames, Ease),
 }
 
 #[derive(Debug, PartialEq)]
@@ -277,25 +278,114 @@ impl LoopPlan {
 }
 
 #[derive(Debug, PartialEq)]
+struct Subdivision {
+    range: Range<usize>, // 元の譜面に対する半開区間
+    slots: Vec<Option<Hit>>,
+}
+
+// 幅を丸めて足すと、7 連符などで次の拍にずれが残る。毎回同じ起点から丸める。
+fn split_boundary(span: u64, count: u64, part: u64) -> Result<u64, &'static str> {
+    if count == 0 || count > span || part > count {
+        return Err("invalid subdivision");
+    }
+    let scaled = u128::from(span) * u128::from(part) + u128::from(count / 2);
+    Ok((scaled / u128::from(count)) as u64)
+}
+
+#[derive(Debug, PartialEq)]
 struct Pattern {
     slots: Vec<Option<Hit>>,
+    subdivisions: Vec<Subdivision>,
     // 内側から外側へ積む。反復回数分の譜面や音声は複製しない。
     loops: Vec<LoopPlan>,
 }
 
 impl Pattern {
-    fn step_at(&self, mut index: u64, advance: Millis) -> Option<Step> {
-        if self.loops.is_empty() {
-            // 単独の譜面は従来どおり先頭から無限に繰り返す。
-            index = index.checked_rem(self.slots.len() as u64)?;
+    fn new(slots: Vec<Option<Hit>>) -> Self {
+        Self {
+            slots,
+            subdivisions: Vec::new(),
+            loops: Vec::new(),
         }
-        for plan in self.loops.iter().rev() {
-            index = plan.position(index)?;
+    }
+
+    fn subdivision_index(&self, range: &Range<usize>) -> Result<usize, &'static str> {
+        if range.is_empty() || range.end > self.slots.len() {
+            return Err("invalid subdivision range");
         }
-        Some(Step {
-            hit: self.slots[index as usize],
-            advance,
-        })
+        let at = self
+            .subdivisions
+            .partition_point(|s| s.range.end <= range.start);
+        if self
+            .subdivisions
+            .get(at)
+            .is_some_and(|s| s.range.start < range.end)
+        {
+            return Err("overlapping subdivisions");
+        }
+        Ok(at)
+    }
+
+    fn subdivide_range(mut self, range: Range<usize>, child: Self) -> Result<Self, &'static str> {
+        if child.slots.is_empty()
+            || !self.loops.is_empty()
+            || !child.loops.is_empty()
+            || !child.subdivisions.is_empty()
+        {
+            return Err("subdivide plain patterns before looping");
+        }
+        let at = self.subdivision_index(&range)?;
+        self.subdivisions.insert(
+            at,
+            Subdivision {
+                range,
+                slots: child.slots,
+            },
+        );
+        Ok(self)
+    }
+
+    fn expanded_len(&self) -> Result<usize, &'static str> {
+        self.subdivisions
+            .iter()
+            .try_fold(self.slots.len(), |len, s| {
+                (len - s.range.len())
+                    .checked_add(s.slots.len())
+                    .ok_or("too many steps")
+            })
+    }
+
+    // 1 周分だけ展開。休符にも幅を割り当て、折り返しでは幅ごと逆にたどる。
+    fn compile(self, advance: Frames) -> Result<(Vec<Step>, Vec<LoopPlan>), &'static str> {
+        if advance.0 == 0 || self.slots.is_empty() {
+            return Err("empty pattern or zero advance");
+        }
+        let mut steps = Vec::with_capacity(self.expanded_len()?);
+        let mut cursor = 0;
+        for sub in self.subdivisions {
+            for &hit in &self.slots[cursor..sub.range.start] {
+                steps.push(Step { hit, advance });
+            }
+            let span = advance
+                .0
+                .checked_mul(sub.range.len() as u64)
+                .ok_or("time overflow")?;
+            let count = sub.slots.len() as u64;
+            let mut start = 0;
+            for (i, hit) in sub.slots.into_iter().enumerate() {
+                let end = split_boundary(span, count, i as u64 + 1)?;
+                steps.push(Step {
+                    hit,
+                    advance: Frames(end - start),
+                });
+                start = end;
+            }
+            cursor = sub.range.end;
+        }
+        for &hit in &self.slots[cursor..] {
+            steps.push(Step { hit, advance });
+        }
+        Ok((steps, self.loops))
     }
 
     fn repeat(self, times: u64) -> Result<Self, &'static str> {
@@ -304,12 +394,22 @@ impl Pattern {
 
     fn looped(mut self, count: Loop, mode: LoopMode) -> Result<Self, &'static str> {
         let len = match self.loops.last() {
-            None => self.slots.len() as u64,
+            None => self.expanded_len()? as u64,
             Some(inner) => inner.limit.ok_or("cannot repeat an infinite pattern")?,
         };
         self.loops.push(LoopPlan::new(len, count, mode)?);
         Ok(self)
     }
+}
+
+fn step_at(steps: &[Step], loops: &[LoopPlan], mut index: u64) -> Option<Step> {
+    if loops.is_empty() {
+        index = index.checked_rem(steps.len() as u64)?;
+    }
+    for plan in loops.iter().rev() {
+        index = plan.position(index)?;
+    }
+    steps.get(index as usize).copied()
 }
 
 impl<T: Tone> Kit<T> {
@@ -346,17 +446,14 @@ impl<T: Tone> Kit<T> {
         if hits.is_empty() {
             return Err("empty pattern".into());
         }
-        Ok(Pattern {
-            slots: hits,
-            loops: Vec::new(),
-        })
+        Ok(Pattern::new(hits))
     }
 
     // トラックのループは、内側で指定した反復を含む譜面全体に適用する。
     fn prepare_track(
         self,
         pattern: Pattern,
-        advance: Millis,
+        advance: Frames,
         count: Loop,
         mode: LoopMode,
     ) -> Result<(Self, impl Sequence), String> {
@@ -365,21 +462,16 @@ impl<T: Tone> Kit<T> {
 
     // 譜面を別の Kit でも使えるよう、実際の組み合わせを演奏前に検査する。
     // 教材ではトラックの拍時計の代わりに、1 マスの長さを直接渡す。
-    fn prepare(self, pattern: Pattern, advance: Millis) -> Result<(Self, impl Sequence), String> {
-        if advance.0 == 0 {
-            return Err("zero advance".into());
-        }
-        if pattern.slots.is_empty() {
-            return Err("empty pattern".into());
-        }
-        for (i, hit) in pattern.slots.iter().enumerate() {
-            if let Some(key) = hit.and_then(|hit| hit.key) {
+    fn prepare(self, pattern: Pattern, advance: Frames) -> Result<(Self, impl Sequence), String> {
+        let (steps, loops) = pattern.compile(advance)?;
+        for (i, step) in steps.iter().enumerate() {
+            if let Some(key) = step.hit.and_then(|hit| hit.key) {
                 if !self.0.contains_key(&key) {
                     return Err(format!("step {i}: unknown key {key}"));
                 }
             }
         }
-        let rhythm = generate(move |step| pattern.step_at(step.index, advance));
+        let rhythm = generate(move |step| step_at(&steps, &loops, step.index));
         Ok((self, rhythm))
     }
 }
@@ -395,25 +487,26 @@ impl<T: Tone> Tone for Kit<T> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Millis(u32);
-fn ms(n: u32) -> Millis {
-    Millis(n)
+struct Frames(u64);
+fn ms(n: u32) -> Frames {
+    Frames(u64::from(n) * 48)
 }
 
+#[derive(Clone, Copy)]
 struct Step {
     hit: Option<Hit>,
-    advance: Millis,
+    advance: Frames,
 }
 
 impl Step {
-    fn hit(advance: Millis) -> Self {
+    fn hit(advance: Frames) -> Self {
         Self {
             hit: Some(Hit::plain(1.0)),
             advance,
         }
     }
 
-    fn rest(advance: Millis) -> Self {
+    fn rest(advance: Frames) -> Self {
         Self { hit: None, advance }
     }
 }
@@ -455,15 +548,10 @@ fn window(start: u64, block: u64, end: u64, earliest: u64) -> Result<(u64, u64),
     Ok((stop, horizon))
 }
 
-fn step_frames(duration: Millis) -> Result<u64, &'static str> {
-    let frames = u64::from(duration.0) * 48;
+fn advance(next: u64, index: u64, frames: u64) -> Result<(u64, u64), &'static str> {
     if frames == 0 {
         return Err("zero advance");
     }
-    Ok(frames)
-}
-
-fn advance(next: u64, index: u64, frames: u64) -> Result<(u64, u64), &'static str> {
     let next = next.checked_add(frames).ok_or("time overflow")?;
     let index = index.checked_add(1).ok_or("too many steps")?;
     Ok((next, index))
@@ -538,8 +626,7 @@ fn trace(
                 finished = true;
                 break;
             };
-            let frames = step_frames(step.advance)?;
-            let (step_end, next_index) = advance(next, index, frames)?;
+            let (step_end, next_index) = advance(next, index, step.advance.0)?;
             if let Some((frame, hit)) = step.schedule(next, earliest, end, &mut shift)? {
                 pending.push((frame, (hit, step_end)));
             }
@@ -617,6 +704,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{mode:?}: {}", order.join(" → "));
     }
 
+    // 16 分割の 2 拍目だけ 8 等分する。3 拍目は 48,000 フレームのまま。
+    let kit = Kit::new([('D', Sample("hat"))])?;
+    let base = kit.pattern("D . D . D . D . D . D . D . D .")?;
+    let fill = kit.pattern("D D D D D D D D")?;
+    let pattern = base.subdivide_range(4..8, fill)?;
+    let (kit, rhythm) = kit.prepare(pattern.repeat(1)?, ms(125))?;
+    let hits = trace(kit, rhythm, 96_000, 128, 0, |_| 0)?;
+    println!(
+        "4..8: {:?}",
+        hits.iter().map(|p| p.frame).collect::<Vec<_>>()
+    );
+
     // 120 BPM・4/4 の 1 小節。3 拍目には新しい音を鳴らさない。
     let kit = Kit::new([('A', Sample("A")), ('B', Sample("B")), ('D', Sample("D"))])?;
     let pattern = kit.pattern("A ~B . D")?;
@@ -634,6 +733,95 @@ mod tests {
 
     fn kit() -> Kit<Sample> {
         Kit::new([('A', Sample("A")), ('B', Sample("B")), ('D', Sample("D"))]).unwrap()
+    }
+
+    #[test]
+    fn subdivisions_keep_the_original_clock_across_blocks_and_loops() {
+        for block in [1, 127, 512, 96_000] {
+            let bank = kit();
+            // 後ろから編集。2 拍目の 7 連符と隣の全休符で、4 拍目の位置は変わらない。
+            let edited = bank
+                .pattern("A A B D")
+                .unwrap()
+                .subdivide_range(2..3, bank.pattern(". . .").unwrap())
+                .unwrap()
+                .subdivide_range(1..2, bank.pattern("~B . A . . . D").unwrap())
+                .unwrap();
+            let (bank, rhythm) = bank.prepare(edited.repeat(2).unwrap(), ms(500)).unwrap();
+            let log = trace(bank, rhythm, 200_000, block, 0, |_| 0).unwrap();
+            let expected = [
+                (0, 24_000, "A", false),
+                (24_000, 27_429, "B", true),
+                (30_857, 34_286, "A", false),
+                (44_571, 48_000, "D", false),
+                (72_000, 96_000, "D", false),
+            ];
+            assert_eq!(log.len(), 2 * expected.len());
+            for (cycle, notes) in log.chunks_exact(expected.len()).enumerate() {
+                let start = cycle as u64 * 96_000;
+                for (note, (from, to, key, reverse)) in notes.iter().zip(expected) {
+                    assert_eq!(
+                        (note.frame, note.step_end, note.name, note.reversed),
+                        (start + from, start + to, key, reverse)
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ping_pong_carries_the_expanded_step_widths() {
+        let bank = kit();
+        let edited = bank
+            .pattern("A D")
+            .unwrap()
+            .subdivide_range(1..2, bank.pattern("~B D").unwrap())
+            .unwrap();
+        let (bank, rhythm) = bank
+            .prepare_track(edited, ms(125), Loop::Times(2), LoopMode::PingPong)
+            .unwrap();
+        let log = trace(bank.tail(Tail::Cut), rhythm, 48_000, 127, 0, |_| 0).unwrap();
+        // A(6000) ~B(3000) D(3000) ~B(3000) の 2 周。
+        assert_eq!(
+            log.iter().map(|n| n.frame).collect::<Vec<_>>(),
+            [0, 6000, 9000, 12000, 15000, 21000, 24000, 27000]
+        );
+        assert!(log
+            .iter()
+            .all(|n| n.tail == Tail::Cut && n.reversed == (n.name == "B")));
+        assert_eq!(log.last().unwrap().step_end, 30_000);
+    }
+
+    #[test]
+    fn bad_subdivisions_fail_before_playback() {
+        let base = || kit().pattern("A B D").unwrap();
+        let fill = || kit().pattern("~B .").unwrap();
+        for range in [1..1, 2..4, 0..usize::MAX] {
+            assert!(base().subdivide_range(range, fill()).is_err());
+        }
+        assert!(base()
+            .subdivide_range(0..2, fill())
+            .unwrap()
+            .subdivide_range(1..3, fill())
+            .is_err());
+        assert!(base()
+            .repeat(1)
+            .unwrap()
+            .subdivide_range(0..1, fill())
+            .is_err());
+        assert!(base()
+            .subdivide_range(0..1, fill().repeat(2).unwrap())
+            .is_err());
+        let too_dense = kit().steps([Cue::Rest; 49]).unwrap();
+        let pattern = base().subdivide_range(0..1, too_dense).unwrap();
+        assert!(kit().prepare(pattern, ms(1)).is_err());
+        let pattern = kit()
+            .pattern("A")
+            .unwrap()
+            .subdivide_range(0..1, fill())
+            .unwrap();
+        let other = Kit::new([('A', Sample("A"))]).unwrap();
+        assert!(other.prepare(pattern, ms(125)).is_err());
     }
 
     #[test]

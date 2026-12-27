@@ -5,7 +5,7 @@ Rust の波形シーケンサーの API を設計し、実行可能な教材で�
 ## 最初に確認する場所
 
 - `README.md` に実行手順と設計資料へのリンクがある。公開資料の本文、ブラウザのデモ、ダウンロード用コードは `docs/index.html` にある。構想の補足は `docs/README.md` を参照する。
-- `docs/api_contract.rs` は単独で保存して `rustc --edition=2021` で動かす教材。48 kHz、整数ミリ秒のオフライン処理で、発音ログを返す。通常のビルドに Kani や外部クレートを要求しない。
+- `docs/api_contract.rs` は単独で保存して `rustc --edition=2021` で動かす教材。48 kHz のフレーム単位で処理し、発音ログを返す。通常のビルドに Kani や外部クレートを要求しない。
 - `docs/layout.rs` は配置と並べ替えの独立教材。定数の順序を変更した場合は `docs/index.html` の `layoutDefs` と `tests/check_docs.py` の `test_layout_contract` を照合する。
 - 現在は Cargo プロジェクトを持たない。公開 API 案を変更するときは、利用者が書く短い例と処理の流れを先に確認する。
 - 本体の実装順は `docs/index.html` の第 11 章（`#implementation-plan`）にある。各段階の `#stage-N` と第 9 章の `#checks-N` を対応させる。現在の Kani の結果は教材に対するもので、本体へ移した処理は本体側で検証する。
@@ -29,6 +29,7 @@ codegraph impact scheduled_frame --depth 1
 
 - `Tone` は何を発生させるか、`Sequence` は次のステップとその長さを決める。バッファの境界や先読みは `trace` 側で扱う。`tone_fn`、`generate`、`map_hits` と合成で表現できるかを先に検討する。
 - `A ~B . D` の反転はその発音だけに作用する。休符は時間を進め、発音回数を消費しない。`Some(Step::rest(...))` と列の終端 `None` を区別する。
+- `subdivide_range` は元の譜面上の半開区間全体を子の譜面で置き換える。境界は区間の先頭から丸め、後続の拍を動かさない。ループは展開後のマスと幅をたどる。教材の `split_boundary` とブラウザの `splitScore` を照合する。
 - `Tail::Natural` は素材の終わりまで鳴らす。`Cut` と `Fade` は元の Step を越える音にだけ適用する。時刻をずらしても譜面上の終端を保つ。`api_contract.rs` の発音ログ、HTML の `voiceWindow`、`#source` の `voice_window` とゲイン計算を合わせる。
 - `LoopMode::Forward` は先頭に戻る。`PingPong` は両端を 1 周に 1 回ずつ通る（`A B C D C B`）。トラックの方式は内側の反復を含む譜面全体に適用し、各発音の波形の向きは保つ。
 - 補正後の時刻で並べ、同時刻では生成順を保つ。出力区間は `[start, stop)`。曲頭より早い音は 0 に揃え、先読み幅を超える前倒しや時刻のオーバーフローはエラーにする。

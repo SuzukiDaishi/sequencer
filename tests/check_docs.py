@@ -131,6 +131,49 @@ class GuideTests(unittest.TestCase):
             """ + "\n".join(cases) + "\nOk(())\n}", encoding="utf-8")
             compile_and_run(path.parent, path, "--test")
 
+    def test_subdivide_range(self):
+        # 1 フレームの信号で試聴位置を照合し、編集後の Rust 例も同じ位置で鳴らす。
+        page = self.page
+        page.evaluate("cueSamples.D = [1]")
+        self.assertEqual(page.evaluate("mixSplit(true).length"), 96_000)
+        self.assertEqual(page.evaluate("splitScore(true).filter(s => s.token === 'D').map(s => s.offset)"),
+                         list(range(0, 96_000, 12_000)))
+        snippets = []
+        for start, end, count, rests in [(4, 8, 8, []), (4, 8, 7, [1, 5]), (15, 16, 3, [0]),
+                                         (0, 1, 16, []), (0, 16, 5, list(range(5)))]:
+            page.select_option("#splitStart", str(start))
+            page.select_option("#splitEnd", str(end))
+            page.select_option("#splitCount", str(count))
+            for i in rests:
+                page.locator("#splitEdit button").nth(i).click()
+            expected = [i * 6_000 for i in range(0, start, 2)]
+            expected += [start * 6_000 + (i * (end-start) * 6_000 + count//2) // count
+                         for i in range(count) if i not in rests]
+            expected += [i * 6_000 for i in range(end, 16) if i % 2 == 0]
+            self.assertEqual(page.evaluate("""() => {
+                const x = mixSplit();
+                if (x.length !== 96000) throw Error("bar length");
+                return x.reduce((positions, v, i) => {
+                    if (v) positions.push(i);
+                    return positions;
+                }, []);
+            }"""), expected)
+            code = page.locator("#splitCode").text_content()
+            self.assertIn(f"subdivide_range({start}..{end}, fill)", code)
+            snippets.append(code)
+            snippets.append(f'assert_eq!(hits.iter().map(|h| h.frame).collect::<Vec<_>>(), vec!{expected});')
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ranges.rs"
+            source = (DOCS / "api_contract.rs").read_text(encoding="utf-8")
+            path.write_text(source + """
+                #[test]
+                fn exported_ranges() -> Result<(), Box<dyn std::error::Error>> {
+            """ + "\n".join(snippets) + "\nOk(())\n}", encoding="utf-8")
+            compile_and_run(path.parent, path, "--test")
+        page.locator("#splitReset").click()
+        self.assertIn("4..8", page.locator("#splitResult").text_content())
+        self.assertEqual(page.locator("#splitEdit [aria-pressed=true]").count(), 8)
+
     def test_cancel_while_waiting_for_audio(self):
         self.page.evaluate("""async () => {
             for (const cancel of ["toggle", "edit", "loop", "leave"]) {
