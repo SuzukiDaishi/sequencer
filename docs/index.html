@@ -127,8 +127,10 @@ pre.long{max-height:68vh}
 .cue-step button[aria-pressed=true]+svg{color:var(--warm)}
 .cue-step button:disabled{cursor:default;opacity:.65}
 #cueFigure .row{margin:16px 0 8px;gap:8px}
-#cuePlay{background:var(--accent);color:white;border-color:var(--accent)}
-#cueStatus{font-size:14px;color:var(--warm)}
+#cueLoop{max-width:100%}
+#cueDuration{font-size:14px;color:var(--muted)}
+#cuePlay,#loopPlay{background:var(--accent);color:white;border-color:var(--accent)}
+#cueStatus,#loopStatus{font-size:14px;color:var(--warm)}
 @media(max-width:540px){
   #cueSteps{gap:4px}
   .cue-step{padding:8px 4px}
@@ -190,6 +192,21 @@ pre.long{max-height:68vh}
 .loop-a{background:#d8f1e6;color:#055547}
 .loop-b{background:#ffe4cf;color:#8e3611}
 .loop-lane .loop-start{box-shadow:inset 3px 0 var(--ink),inset 0 0 0 1px white}
+#loopFigure .loop-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+#loopFigure select{width:100%;min-width:0}
+#loopHats{margin-bottom:4px}
+#loopHats span{position:relative;min-width:0;line-height:1}
+#loopHats .back::after{content:"←";position:absolute;bottom:1px;font-size:13px}
+#loopPulses{height:17px;gap:0}
+#loopPulses span{min-width:0}
+#loopPulses span::after{content:"";width:55%;max-width:8px;height:3px;border-radius:4px;background:currentColor;opacity:.35}
+#loopPulses span.hit-on::after{height:8px;opacity:1}
+#loopPulses span.live{background:var(--ink);color:white}
+@media(max-width:600px){
+  #loopFigure .loop-controls{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #loopFigure select{padding:6px 3px;font-size:13px}
+  #loopHats span{font-size:11px}
+}
 #loopFigure figcaption{border-top:1px solid var(--border);padding-top:12px}
 #wave{width:100%;height:auto;display:block;margin:22px 0 14px;background:#f2f5ef;border-radius:5px}
 .slider input{min-width:0;flex:1}
@@ -928,6 +945,16 @@ let hat: Vec&lt;usize&gt; = (0..16).step_by(2).collect();</code></pre></div>
   <p>音に名前を付けると、<code>A ~B . D</code> の 4 マスで書けます。<code>~B</code> はこのマスだけ B の波形を末尾から読む指定です。<code>.</code> は 1 マス休みます。次の D は順再生です。</p>
   <figure class="sheet" id="cueFigure">
     <div class="fig">ONE TRACK &nbsp; / &nbsp; 120 BPM · 4/4</div>
+    <div class="row">
+      <label>試聴のループ
+        <select id="cueLoop">
+          <option value="once">元の 4 マスだけ</option>
+          <option value="forward">先頭に戻る（2 周）</option>
+          <option value="pingpong">折り返す（2 周）</option>
+        </select>
+      </label>
+      <span id="cueDuration"></span>
+    </div>
     <p id="cueReadout" aria-live="polite">A → 逆B → 休 → D</p>
     <div id="cueSteps" role="group" aria-label="各マスの音と向き"></div>
     <div class="row">
@@ -952,9 +979,10 @@ song.track(kit, pattern)?;</code></pre></div>
     <p>文字列も配列も同じ譜面を作ります。名前付きの文字列では A〜Z の英大文字 1 個を名前にし、マスを半角空白で区切ります。<code>~</code> 単独、<code>~.</code>、未登録の名前、空の譜面はエラーです。休みだけの譜面は指定したマス数の休みになります。従来の <code>x...</code> はそのまま使えます。</p>
   </details>
   <ul>
-    <li><strong>休みは時間を使います。</strong> 初期値では 0 秒で A、0.5 秒で逆 B、1 秒で休み、1.5 秒で D が始まり、2 秒で次の周に入ります。長い B の余韻は休みの間も続きます。休みを完全な無音にしたい場合は B の区間とフェードを調整します。</li>
+    <li><strong>休みは時間を使います。</strong> 初期値では 0 秒で A、0.5 秒で逆 B、1 秒で休み、1.5 秒で D が始まり、2 秒で試聴が終わります。長い B の余韻は休みの間も続きます。休みを完全な無音にしたい場合は B の区間とフェードを調整します。</li>
     <li><strong>向きは発音ごとに決まります。</strong> 多チャンネルでも、1 フレーム内のチャンネル順は保ちます。<a href="#playback">並びだけを反転</a>すると D → 休 → 逆B → A です。元の並びで <code>kit.reverse()</code> を掛けると逆A → B → 休 → 逆D になります。</li>
-    <li><strong>繰り返しは Grid と共通です。</strong> 1 周をトラックの 1 小節に収めます。<code>pattern.repeat(2)?</code> で 2 回に限定し、<a href="#track-loops">トラック全体のループ</a>にも組み込めます。確率で B を見送っても D の位置は動きません。</li>
+    <li><strong>先頭に戻る場合</strong>は <code>A ~B . D</code> の 4 マスで 1 周です。<strong>折り返す場合</strong>は <code>A ~B . D . ~B</code> の 6 マスで 1 周です。両端を二度鳴らさず、次の周の A に続きます。戻りでも休みは 1 拍、B は逆再生のままです。</li>
+    <li>図の 4 枚のカードは元の譜面です。上には 1 周分の順序を表示し、試聴中は今の位置を枠で示します。ループを指定すると下の Rust 例にも周回数が入ります。<a href="#track-loops">トラックとシーケンスで別の方式を選ぶ例</a>もあります。</li>
   </ul>
   <p class="note"><a href="#contract-test">Rust 教材</a>で初期値の発音時刻と向きを確認できます。教材では 1 マスを 500 ms として計算します。本体の API 案では拍子と BPM から求めます。</p>
   <details>
@@ -1422,30 +1450,49 @@ song.set_track_loop(hats, Loop::Times(2))?;
 let pcm = song.render_bars(8)?;</code></pre></div>
   <figure class="sheet" id="loopFigure">
     <div class="fig">LOOPS &nbsp; / &nbsp; 曲の先頭から 8 小節</div>
-    <div class="row">
-      <label>A の演奏回数<select id="phraseCount"><option value="1">1 回</option><option value="2" selected>2 回</option><option value="3">3 回</option><option value="4">4 回</option></select></label>
-      <label>ハットの周回数<select id="trackCount"><option value="1">1 周</option><option value="2" selected>2 周</option><option value="3">3 周</option><option value="forever">無限</option></select></label>
+    <div class="row loop-controls">
+      <label>A のループ<select id="phraseMode"><option value="forward" selected>先頭に戻る</option><option value="pingpong">折り返す</option></select></label>
+      <label>A の周回数<select id="phraseCount"><option value="1">1 回</option><option value="2" selected>2 回</option><option value="3">3 回</option><option value="4">4 回</option></select></label>
       <label>ハットの BPM<select id="loopTempo"><option value="120" selected>曲に追従</option><option>90</option><option>100</option></select></label>
+      <label>トラックのループ<select id="trackMode"><option value="forward" selected>先頭に戻る</option><option value="pingpong">折り返す</option></select></label>
+      <label>ハットの周回数<select id="trackCount"><option value="1">1 周</option><option value="2" selected>2 周</option><option value="3">3 周</option><option value="forever">無限</option></select></label>
       <button type="button" id="resetLoops">初期値に戻す</button>
     </div>
     <b>キック</b>　<span class="note">120 BPM・曲の小節番号</span>
     <div class="loop-lane" id="loopSong" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
     <b>ハット</b>　<span class="note">太線でトラックの次の周を開始</span>
     <div class="loop-lane" id="loopHats" aria-hidden="true"></div>
-    <p class="note">A と B はそれぞれハットの 1 小節です。斜線の区間ではハットの新しい発音がありません。</p>
+    <div class="loop-lane" id="loopPulses" aria-hidden="true"></div>
+    <p class="note">元の A は <code>x.x.</code>、B は <code>x.xx</code>。下段の太い点は発音、短い線は休符、斜線は終了後です。← は元の譜面を戻る区間です。</p>
+    <div class="row">
+      <button type="button" id="loopPlay">▶ 8 小節を試聴</button>
+      <span id="loopStatus" role="status"></span>
+    </div>
     <figcaption id="loopResult" aria-live="polite"></figcaption>
   </figure>
+  <h4 id="loop-mode">先頭に戻るか、そのまま折り返すか</h4>
+  <p>同じ 4 マスを 2 周させる例です。折り返すときは両端を共有します。A に戻った瞬間が次の周の先頭なので、最後の周の末尾には A を足しません。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>方式</th><th>1 周目 ｜ 2 周目</th><th>1 マス 500 ms のとき</th></tr></thead>
+    <tbody>
+      <tr><td>先頭に戻る<br><code>Forward</code></td><td>A B C D ｜ A B C D</td><td>4 マス × 2 周で 4 秒</td></tr>
+      <tr><td>折り返す<br><code>PingPong</code></td><td>A B C D C B ｜ A B C D C B</td><td>6 マス × 2 周で 6 秒</td></tr>
+    </tbody>
+  </table></div>
+  <p>元の譜面が N マスのとき、折り返しの 1 周は <code>2 × (N − 1)</code> マスです。1 マスだけなら毎回同じ音、2 マスなら A B の交互になります。1 マスの長さは変えません。<a href="#named-steps">A → 逆B → 休 → D で聴き比べる</a>。</p>
+  <p>上の図で「A のループ」を折り返しにすると、A の 4 マスに戻りの 2 マスが加わります。A を 2 周して B を足すと <code>6 × 2 + 4 = 16</code> マスです。「トラックのループ」も折り返しにすると、この 16 マス全体をたどるので 1 周は 30 マスになります。各マスの波形の向きは変わりません。</p>
   <p>初期値のままハットだけ 90 BPM に変えてみてください。1 周が 6 秒から 8 秒に伸び、2 周でちょうど曲の 8 小節を使い切ります。<a href="#track-tempo">拍子と分割数</a>もトラックごとに変えられます。</p>
   <div class="tbl"><table>
-    <thead><tr><th>どこを繰り返すか</th><th>書き方</th><th>何が先頭に戻るか</th></tr></thead>
+    <thead><tr><th>どこを繰り返すか</th><th>書き方</th><th>方式ごとの適用範囲</th></tr></thead>
     <tbody>
-      <tr><td>シーケンス</td><td><code>a.repeat(2)?.then(b)</code></td><td>A の譜面だけが戻り、2 回目の後に B へ進みます。トラックの音量カーブは進み続けます。</td></tr>
-      <tr><td>トラック</td><td><code>song.set_track_loop(hats, Loop::Times(2))?</code></td><td>組み立てた譜面全体と、このトラックに書いたオートメーションが戻ります。A の回数も周ごとに数え直します。</td></tr>
+      <tr><td>シーケンス</td><td><code>a.repeat(2)?.then(b)</code></td><td>A だけに適用します。折り返すときは <code>a.looped(Loop::Times(2), LoopMode::PingPong)?.then(b)</code>。トラックの音量カーブは進み続けます。</td></tr>
+      <tr><td>トラック</td><td><code>song.set_track_loop(hats, Loop::Times(2))?</code></td><td>組み立てた譜面全体とそのトラックのオートメーションに適用します。<code>set_track_loop_with</code> で折り返すと、戻りの各マスではカーブも同じ位置を逆向きにたどります。</td></tr>
       <tr><td>曲の書き出し</td><td><code>song.render_bars(8)?</code></td><td>曲の 8 小節で出力を終了します。各トラックの周回数には影響しません。</td></tr>
     </tbody>
   </table></div>
   <p><strong>回数には最初の演奏を含みます。</strong> 1 は 1 回だけ、0 はエラーです。シーケンスをずっと続けるなら <code>intro.then(a.loop_forever())</code>、トラック全体を続けるなら <code>song.set_track_loop(hats, Loop::Forever)?</code> と書きます。</p>
-  <p>文字列と単独の Grid は既定で毎小節繰り返します。<code>velocity</code>、<code>humanize</code>、<code>map_hits</code> を足しても元の譜面の反復設定を保ちます。<code>repeat</code> や <code>then</code> で組み立てた有限の列は指定した終端で止まります。トラックのループを明示すると、単独の Grid も 1 小節を 1 周として指定回数だけ演奏します。無限ループが二重に掛かることはありません。</p>
+  <p>文字列と単独の Grid は既定で毎小節繰り返します。<code>velocity</code>、<code>humanize</code>、<code>map_hits</code> を足しても元の譜面の反復設定を保ちます。<code>repeat</code> や <code>then</code> で組み立てた有限の列は指定した終端で止まります。トラックのループを明示すると、単独の Grid も元の 1 小節を素材にして、指定した方式と回数で演奏します。無限ループが二重に掛かることはありません。</p>
+  <p>方式を省くと <code>LoopMode::Forward</code> です。折り返しをずっと続ける指定は <code>Loop::Forever</code> と <code>LoopMode::PingPong</code> を組み合わせます。<a href="#contract-test">Rust 教材</a>では <code>pattern.looped(count, mode)?</code> と <code>kit.prepare_track(pattern, ms(500), count, mode)?</code> を実行できます。図の Grid、連結、曲全体の API は設計案です。</p>
   <p>時刻の一覧だけでは、最後の発音から次の周までの長さが決まりません。たとえば <code>Timeline::at([ms(0), ms(900)])?.within(ms(1200))?.repeat(2)?</code> と周期を明示する案です。発音は 0、900、1,200、2,100 ms、次の列の開始は 2,400 ms です。周期の終端以降にある指定はエラーにします。</p>
 
   <h4 id="sequence-loop">1 拍だけを切り出して繰り返す</h4>
@@ -1739,7 +1786,7 @@ song.track(sample.speed(EaseIn)?, "x... .... x... ....")?;</code></pre></div>
     <li><strong>先読み。</strong> 時刻を動かす加工が前倒しの上限を内部に伝えます。連続する加工の上限は加算し、並列の枝では最大値を使います。先読み済みの候補を再抽選せず、遅れた音は次の区間へ保持します。曲頭より前の時刻は 0 に揃えます。</li>
     <li><strong>順序。</strong> Tone を呼ぶ前に確定時刻で整列します。同時刻は状態変更、トラック登録順、同一トラックの生成順で処理します。毎回の発音に依存するカウンターは、見送った候補や先読みだけでは進めません。</li>
     <li><strong>テンポ変更。</strong> 拍の位置と秒の位置を区別して保持します。テンポ変更の影響を受けるトラックだけ、まだ確定していない拍の時刻を再計算します。出力済みの位置には戻りません。外部入力は未来を読めないため、負のゆらぎを許可せず、必要なら遅延を明示します。</li>
-    <li><strong>反復と巻き戻し。</strong> 一時停止や曲のループでは各トラックの進行状態を保ちます。<a href="#track-loops">各トラックやシーケンスの周回</a>では対象の譜面の位置を戻します。状態を持つ <code>FnMut</code> を自動で初期化することはできません。曲頭からやり直す場合は、同じ素材とシードを使い、制御側の関数で生成器と Tone を作り直します。任意の位置へシークする場合もその地点までの状態を復元できる譜面に限ります。</li>
+    <li><strong>反復と巻き戻し。</strong> 一時停止や曲のループでは各トラックの進行状態を保ちます。<a href="#track-loops">各トラックやシーケンスの周回</a>では対象の譜面を先頭に戻すか、端から折り返します。状態を持つ <code>FnMut</code> を自動で初期化することはできません。曲頭からやり直す場合は、同じ素材とシードを使い、制御側の関数で生成器と Tone を作り直します。任意の位置へシークする場合もその地点までの状態を復元できる譜面に限ります。</li>
   </ul>
   <p><strong>列全体を反転する場合は終端が必要です。</strong> 1 小節の Grid ならその 1 周を対象にします。生成器には、まず <code>take_bars(2)</code> などで範囲を指定します。制御側で休符を含むステップと最後の長さまで記録してから、その有限の譜面を反転・反復します。記録するステップ数に上限を設け、超えたら準備を中止します。記録時の抽選結果も繰り返されます。周回ごとに音を選び直す処理は <code>tone_fn</code> 側に残せます。終了を予測できない列やライブ入力に直接 <code>reverse()</code> や <code>then()</code> は提供しません。有限の範囲が分かる型にだけ提供する案です。</p>
 
@@ -1751,7 +1798,7 @@ song.track(sample.speed(EaseIn)?, "x... .... x... ....")?;</code></pre></div>
 rustc --edition=2021 --test api_contract.rs -o checks
 ./checks</code></pre></div>
   <p>教材の <code>kit.prepare(pattern.repeat(1)?, ms(500))?</code> は、実際に使う Kit と譜面の組み合わせを検査し、1 周分の発音規則を作ります。<code>repeat(2)?</code> で 2 周、<code>repeat</code> を外すと書き出す間は曲が続きます。2 周を最後まで記録するには <code>trace</code> の出力終端も 192,000 に変更します。本体の API 案では登録・準備時にこの検査を行います。</p>
-  <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて二つの音を重ねたときの設定と、<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
+  <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて二つの音を重ねたときの設定と、<a href="#loop-mode">ループ方式の比較</a>が表示されます。最初の 8 マスは <code>Forward</code> が A B C D A B C D、<code>PingPong</code> が A B C D C B A B です。最後に<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
   <p><code>trace</code> の最後の引数は、元の時刻を受け取り、移動量を符号付きフレーム数で返します。たとえば <code>trace(tone, rhythm, 6000, 128, 240, |_| -240)?</code> は一律 5 ms の前倒しです。曲頭の音は 0 に留まり、元の位置が 6,000 の音は 5,760 で出ます。書き出す範囲は補正後の時刻で判定します。<a href="#formal">先読みの形式検証</a>と<a href="#review">境界条件のレビュー</a>も参照してください。</p>
   <p class="note">この教材は 48 kHz・整数ミリ秒・オフライン専用の小さな検証例です。拍の変換、実時間のキュー、実際の DSP、公開クレートは含みません。HTML 単体で読んでいる場合は <a href="https://github.com/SuzukiDaishi/sequencer/blob/main/docs/api_contract.rs">GitHub のソース</a>からも取得できます。音を出力する教材は<a href="#example">第 8 章</a>です。</p>
 
@@ -2150,6 +2197,7 @@ mod tests {
     <tbody>
       <tr><td>時計と先読み</td><td>時刻・幅は <code>u64</code>、移動量は <code>i64</code> の全域。正のブロックで出力が前進し、曲頭より前は 0 に揃い、終端ちょうどの音は除外されます。時刻とマスの番号については、初期状態で成り立つ <code>index ≤ next</code> が 1 マス進むごとに保たれることを検証します。</td></tr>
       <tr><td>譜面と繰り返し</td><td>0〜3 バイトの全トークンの解釈、反復の積のオーバーフロー、マス番号の範囲を検証します。<a href="#named-steps">A → 逆B → 休 → D</a> は総数が <code>u64</code> に収まるすべての正の周回数と任意の位置で、休符と演奏終了を区別します。</td></tr>
+      <tr><td>折り返し</td><td>周期のオーバーフローと 1 マスの例外を含め、表現できる全長について両端を 1 周に 1 回ずつ通り、隣のマスへ移ることを検証します。<code>A ~B .</code> を 2 段階で折り返す例では、休符・向き・有限反復の終端も検証します。</td></tr>
       <tr><td>発音と加工</td><td>休符は発音の加工や時刻補正を消費しません。2 枝のレイヤーでは片方のゲインと反転が他方に漏れません。2 音の予約では、すべての時刻と区間境界について同時刻の順序と取り出す個数を検証します。</td></tr>
       <tr><td>チャンネル変換</td><td>1 → 2、2 → 1、6 → 2 の各変換で長さが同じフレーム数になる条件を検証します。任意の <code>f32</code> 2 フレームを左右に複製する場合と、モノラルで 2 倍に増幅する場合は、不正値や出力のあふれで途中まで書き込まないことも検証します。</td></tr>
       <tr><td>補間と WAV</td><td>波形 <code>[0, 1]</code> の先頭 0〜2 要素で読み取り境界を確認します。第 8 章の 60〜180 BPM の全整数値で、16 分音符の位置が単調に増え、誤差が半フレーム以内に収まります。譜面の二重反転と、有限の <code>f64</code> から PCM 16 bit への変換時の符号と飽和も対象です。</td></tr>
@@ -2161,7 +2209,7 @@ mod tests {
 <pre><code id="verifyKani">cargo +stable install --locked --version '=0.69.0' kani-verifier
 cargo kani setup
 python3 verification/verify.py</code></pre></div>
-  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 13 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">波形・WAV の 7 件</a>はこの HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 8 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
+  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 15 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">波形・WAV の 7 件</a>はこの HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 10 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
   <p class="note">保証は各検証関数に書かれた前提と範囲に限られます。任意の長さの曲を通した <code>trace</code> 全体、任意のユーザー実装、ブラウザの再生、ファイル入出力、未実装の公開 API や DSP は含みません。既存の実行テストは、部品の接続や入出力を確かめるために残しています。</p>
   <h3>書き出した WAV 教材の動作確認</h3>
   <p>第 8 章のソースには四つのテストが含まれます。同じフォルダから実行してください。テスト時は WAV を書き込まないので、既存ファイルがある状態でも実行できます。</p>
@@ -2329,11 +2377,12 @@ python3 verification/verify.py</code></pre></div>
     </svg>
     <figcaption>仮の例。素材の先頭から一度だけ立ち上がりを鳴らし、区間 [12,000, 36,000) を反復します。終了の合図で反復を解除し、末尾へ進みます。図は振幅の包絡線です。</figcaption>
   </figure>
+  <p>波形用のループにも、<a href="#loop-mode">譜面と同じ 2 方式</a>を使う設計案です。図の区間を等速で読むと、35,999 の次は「先頭に戻る」なら 12,000、「折り返す」なら 35,998 です。波形では全チャンネルの読み取り位置が一緒に折り返します。譜面だけの折り返しでは各音の波形を反転しません。</p>
   <p>ゼロクロス同士でも、片方が上り坂でもう片方が下り坂なら継ぎ目で波形が折れます。また、端の値が合っても音量の減衰やうなりが周期的に戻ると、反復が耳につきます。次の順で候補を絞る案です。</p>
   <ol>
     <li>アタックと余韻を除き、音量・基音周波数・スペクトルの変化が小さい範囲を探します。</li>
     <li>基音が安定していれば <code>素材レート / 基音 Hz</code> を 1 周期の目安にし、整数周期に近い複数の長さを試します。音程が不明なら波形の自己相関などで反復の手掛かりを探します。</li>
-    <li>始点と終点付近の短い波形を正規化相互相関で比較し、振幅差・傾きの差・音量差も採点します。全チャンネルで共通のループ点を選び、無音に近い窓は候補から除きます。</li>
+    <li>先頭に戻る場合は始点と終点付近の短い波形を正規化相互相関で比較し、振幅差・傾きの差・音量差も採点します。折り返す場合は各端で傾きの小さい位置を優先し、向きが変わる前後の段差を確認します。全チャンネルで共通のループ点を選び、無音に近い窓は候補から除きます。</li>
     <li>上位候補を数周つないで試聴します。必要なら短いクロスフェードを試し、うなりや音色の変化も確認します。安定した持続部がない短い打音には「ループなし」を返せるようにします。</li>
   </ol>
   <p>この動作には、開始後に音を保持し、終了の合図で余韻へ移る再生用の型が必要です。現在の単発 Tone は発音を指示する設計なので、鍵盤を離す操作と該当ボイスの対応付けは別途検討します。</p>
@@ -2615,9 +2664,19 @@ const cueSamples = {A: drum(0), B: drum(1), D: drum(2)};
 const initialCues = ["A", "~B", ".", "D"];
 const cueLength = rate / 2;
 let cues = initialCues.slice();
+// 両端を重ねず、内側だけを逆順に足す。1・2 マスなら戻りの追加はない。
+function loopPath(items, mode) {
+    return mode === "pingpong" ? items.concat(items.slice(1, -1).reverse()) : items;
+}
+function repeatCode(mode, times) {
+    if (mode === "once") return "";
+    return mode === "pingpong" ? `.looped(Loop::Times(${times}), LoopMode::PingPong)?` : `.repeat(${times})?`;
+}
+let cueOrder = [];
 function mixCues() {
-    const mix = new Float32Array(cues.length * cueLength);
-    cues.forEach((token, step) => {
+    const mix = new Float32Array(cueOrder.length * cueLength);
+    cueOrder.forEach((slot, step) => {
+        const token = cues[slot];
         if (token === ".") return;
         const pcm = cueSamples[token.at(-1)];
         const offset = step * cueLength;
@@ -2681,19 +2740,25 @@ function drawCues() {
         button.textContent = button.disabled ? "休み" : reverse ? "逆再生" : "順再生";
         path.setAttribute("d", cueWave(token));
     });
-    $("cueReadout").textContent = cues.map(t => t === "." ? "休" : t.replace("~", "逆")).join(" → ");
+    const mode = $("cueLoop").value;
+    const cycle = loopPath(cues.map((_, i) => i), mode);
+    cueOrder = mode === "once" ? cycle : cycle.concat(cycle);
+    $("cueReadout").textContent = cycle.map(i => cues[i] === "." ? "休" : cues[i].replace("~", "逆")).join(" → ");
+    $("cueDuration").textContent = `1 周 ${cycle.length} マス · 試聴 ${cueOrder.length / 2} 秒`;
+    const repeat = repeatCode(mode, 2);
     const bindings = "let kit = Kit::new([('A', a), ('B', b), ('D', d)])?;";
     const items = cues.map(t => t === "." ? "Cue::Rest" :
         (t.startsWith("~") ? "Cue::Reverse" : "Cue::Play") + "('" + t.at(-1) + "')");
-    $("cueCode").textContent = [bindings, 'let pattern = kit.pattern("' + cues.join(" ") + '")?;',
+    $("cueCode").textContent = [bindings, 'let pattern = kit.pattern("' + cues.join(" ") + '")?' + repeat + ';',
         "song.track(kit, pattern)?;"].join("\n");
     $("cueArray").textContent = [bindings,
-        "let pattern = kit.steps([" + items.join(", ") + "])?;", "song.track(kit, pattern)?;"].join("\n");
+        "let pattern = kit.steps([" + items.join(", ") + "])?" + repeat + ";", "song.track(kit, pattern)?;"].join("\n");
     highlight($("cueCode"));
     highlight($("cueArray"));
 }
 $("cueFlip").onclick = () => { cues.reverse(); drawCues(); };
-$("cueReset").onclick = () => { cues = initialCues.slice(); drawCues(); };
+$("cueLoop").onchange = drawCues;
+$("cueReset").onclick = () => { cues = initialCues.slice(); $("cueLoop").value = "once"; drawCues(); };
 drawCues();
 function mixBar() {
     const mix = new Float64Array(frame(16));
@@ -2715,9 +2780,18 @@ function mark(step) {
     document.querySelectorAll(".beat").forEach((el,i) => el.classList.toggle("live", i === step));
     cells.forEach((el,i) => el.classList.toggle("live", i%16 === step));
 }
+const players = {
+    bar: {button: $("play"), status: $("soundStatus")},
+    cues: {button: $("cuePlay"), status: $("cueStatus")},
+    loops: {button: $("loopPlay"), status: $("loopStatus")}
+};
+for (const player of Object.values(players)) player.label = player.button.textContent;
 function stop() {
     pending++;
-    if (preview) $(preview === "cues" ? "cueStatus" : "soundStatus").textContent = "";
+    if (preview) {
+        players[preview].status.textContent = "";
+        players[preview].button.textContent = players[preview].label;
+    }
     if (playing) {
         playing.onended = null;
         playing.stop();
@@ -2727,9 +2801,8 @@ function stop() {
     cancelAnimationFrame(animation);
     mark(-1);
     markCue(-1);
+    $("loopPulses").querySelector(".live")?.classList.remove("live");
     preview = null;
-    $("cuePlay").textContent = "▶ 試聴";
-    $("play").textContent = "▶  1 小節再生";
 }
 async function play(kind = "bar") {
     if (preview) {
@@ -2738,9 +2811,7 @@ async function play(kind = "bar") {
         if (toggle) return;
     }
     preview = kind;
-    const named = kind === "cues";
-    const button = $(named ? "cuePlay" : "play");
-    const status = $(named ? "cueStatus" : "soundStatus");
+    const {button, status} = players[kind];
     const request = ++pending;
     button.textContent = "キャンセル";
     status.textContent = "音声の準備中です。";
@@ -2750,7 +2821,8 @@ async function play(kind = "bar") {
         await audioContext.resume();
         if (request !== pending) return;
         status.textContent = "";
-        const data = named ? mixCues() : mixBar();
+        const score = kind === "loops" ? loopScore() : null;
+        const data = score ? mixLoops(score) : kind === "cues" ? mixCues() : mixBar();
         const buffer = audioContext.createBuffer(1, data.length, rate);
         buffer.copyToChannel(data,0);
         source = audioContext.createBufferSource();
@@ -2763,8 +2835,16 @@ async function play(kind = "bar") {
         button.textContent = "■  停止";
         const tick = () => {
             const elapsed = (audioContext.currentTime - start) * rate;
-            if (named) {
-                markCue(Math.floor(elapsed / cueLength));
+            if (score) {
+                const i = Math.floor(elapsed * score.bpm / (rate * 60));
+                const row = $("loopPulses");
+                const active = row.querySelector(".live");
+                if (active !== row.children[i]) {
+                    active?.classList.remove("live");
+                    row.children[i]?.classList.add("live");
+                }
+            } else if (kind === "cues") {
+                markCue(cueOrder[Math.floor(elapsed / cueLength)]);
             } else {
                 let i = 0;
                 while (i < 15 && elapsed >= frame(i+1)) i++;
@@ -2786,6 +2866,7 @@ async function play(kind = "bar") {
 }
 $("play").onclick = () => play();
 $("cuePlay").onclick = () => play("cues");
+$("loopPlay").onclick = () => play("loops");
 window.addEventListener("pagehide", stop);
 $("toLog").onclick = () => { $("trace").open = true; };
 $("reset").onclick = () => {
@@ -3044,46 +3125,103 @@ $("resetClocks").onclick = () => {
     drawTrackClock();
 };
 drawTrackClock();
-// 曲の 8 小節（16 秒）に入る分だけ、内側の譜面と外側の周回を表示する。
-function drawLoops() {
+// 1 周分だけを組み立てる。トラックの折り返しは、A の反復と B の連結の後に適用する。
+function loopScore() {
     const repeats = Number($("phraseCount").value);
     const cycles = $("trackCount").value === "forever" ? Infinity : Number($("trackCount").value);
     const bpm = Number($("loopTempo").value);
-    const barsPerCycle = repeats + 1;
-    const totalBars = barsPerCycle * cycles;
-    const visibleBars = 8 * bpm / 120;
-    const cells = document.createDocumentFragment();
-    const order = [];
-    for (let bar = 0; bar < Math.min(totalBars, visibleBars); bar++) {
-        const start = bar % barsPerCycle === 0;
-        const name = bar % barsPerCycle === repeats ? "B" : "A";
-        const cell = document.createElement("span");
-        cell.textContent = name;
-        cell.className = "loop-" + name.toLowerCase();
-        if (start) cell.classList.add("loop-start");
-        cell.style.flex = "0 0 " + (100 / visibleBars) + "%";
-        cells.append(cell);
-        if (start) order.push([]);
-        order.at(-1).push(name);
+    const inner = $("phraseMode").value, outer = $("trackMode").value;
+    const a = loopPath([0, 1, 2, 3], inner);
+    const phrase = [];
+    for (let pass = 0; pass < repeats; pass++) {
+        a.forEach((slot, i) => phrase.push({name: "A", pass, slot, back: i >= 4, hit: "x.x."[slot] === "x"}));
     }
-    $("loopHats").replaceChildren(cells);
-    const seconds = bars => Number((bars * 240 / bpm).toFixed(3));
-    const end = totalBars < visibleBars ? `${seconds(totalBars)} 秒でハットの譜面が終わり、キックは 16 秒まで続きます。`
-        : totalBars === visibleBars ? "16 秒でハットの譜面も終わります。"
-        : `16 秒で書き出しを区切ります。${Number.isInteger(visibleBars) ? "" : "最後の小節は途中までです。"}`;
-    $("loopResult").textContent = `${order.map(group => group.join(" ")).join(" ｜ ")}　ハットは 1 周 ${barsPerCycle} 小節（${seconds(barsPerCycle)} 秒）。${end}`;
+    for (const [slot, ch] of [..."x.xx"].entries()) {
+        phrase.push({name: "B", slot, back: false, hit: ch === "x"});
+    }
+    const cycle = loopPath(phrase, outer).map((event, i) => ({
+        ...event, back: event.back !== (i >= phrase.length)
+    }));
+    return {cycle, repeats, cycles, bpm, inner, outer};
+}
 
-    const mode = cycles === Infinity ? "Loop::Forever" : `Loop::Times(${cycles})`;
+// ハットとキックの時計は独立。各拍の絶対時刻からフレーム位置を計算する。
+function mixLoops(score) {
+    const mix = new Float32Array(rate * 16);
+    const kick = cueSamples.A, hat = cueSamples.D;
+    function add(pcm, offset, gain) {
+        for (let i = 0; i < pcm.length && offset + i < mix.length; i++) {
+            mix[offset + i] += pcm[i] * gain;
+        }
+    }
+    for (let i = 0; i < 32; i++) add(kick, i * rate / 2, .55);
+    const {cycle, cycles, bpm} = score;
+    for (let i = 0; i < cycle.length * cycles && i * 60 < 16 * bpm; i++) {
+        if (cycle[i % cycle.length].hit) add(hat, Math.round(i * rate * 60 / bpm), .75);
+    }
+    return mix;
+}
+function drawLoops() {
+    if (preview === "loops") stop();
+    $("loopStatus").textContent = "";
+    const {cycle, repeats, cycles, bpm, inner, outer} = loopScore();
+    const total = cycle.length * cycles;
+    const visible = 16 * bpm / 60;
+    const groups = [];
+    const pulses = document.createDocumentFragment();
+    const endOfCycle = Math.ceil(visible / cycle.length) * cycle.length;
+    for (let i = 0; i < Math.min(total, endOfCycle); i++) {
+        const start = i % cycle.length === 0;
+        const event = cycle[i % cycle.length];
+        const prev = groups.at(-1);
+        if (start || event.name !== prev.name || event.pass !== prev.pass || event.back !== prev.back) {
+            if (i >= visible) break;
+            groups.push({...event, start, length: 0});
+        }
+        groups.at(-1).length++;
+        // 最後の区間も譜面どおりの幅で描き、表示窓の端で切る。
+        if (i >= visible) continue;
+        const pulse = document.createElement("span");
+        pulse.className = "loop-" + event.name.toLowerCase() + (event.hit ? " hit-on" : "");
+        pulse.style.flex = "0 0 " + (100 / visible) + "%";
+        pulse.title = event.name + (event.slot + 1) + (event.hit ? " 発音" : " 休み");
+        pulses.append(pulse);
+    }
+    $("loopPulses").replaceChildren(pulses);
+    const order = [];
+    const cells = groups.map(group => {
+        const cell = document.createElement("span");
+        cell.textContent = group.name;
+        cell.className = "loop-" + group.name.toLowerCase();
+        if (group.back) cell.classList.add("back");
+        if (group.start) {
+            cell.classList.add("loop-start");
+            order.push([]);
+        }
+        cell.style.flex = "0 0 " + (group.length * 100 / visible) + "%";
+        order.at(-1).push(group.name + (group.back ? "←" : ""));
+        return cell;
+    });
+    $("loopHats").replaceChildren(...cells);
+    const seconds = steps => Number((steps * 60 / bpm).toFixed(3));
+    const end = total < visible ? `${seconds(total)} 秒でハットの譜面が終わり、キックは 16 秒まで続きます。`
+        : total === visible ? "16 秒でハットの譜面も終わります。"
+        : `16 秒で書き出しを区切ります。${Number.isInteger(visible / 4) ? "" : "最後の小節は途中までです。"}`;
+    $("loopResult").textContent = `${order.map(group => group.join(" ")).join(" ｜ ")}　ハットは 1 周 ${cycle.length} マス（${cycle.length / 4} 小節、${seconds(cycle.length)} 秒）。${end}`;
+
+    const count = cycles === Infinity ? "Loop::Forever" : `Loop::Times(${cycles})`;
     const code = [
         "let mut song = Sequencer::new(48_000, 120.0)?;",
         'song.track(kick, "x... x... x... x...")?;', "",
         'let a = Grid::parse(4, "x.x.")?;',
         'let b = Grid::parse(4, "x.xx")?;',
-        `let phrase = a.repeat(${repeats})?.then(b);`,
+        `let phrase = a${repeatCode(inner, repeats)}.then(b);`,
         "let hats = song.track(hat, phrase)?;"
     ];
     if (bpm !== 120) code.push(`song.set_track_tempo(hats, Tempo::Bpm(${bpm}.0))?;`);
-    code.push(`song.set_track_loop(hats, ${mode})?;`, "", "let pcm = song.render_bars(8)?;");
+    code.push(outer === "pingpong"
+        ? `song.set_track_loop_with(hats, ${count}, LoopMode::PingPong)?;`
+        : `song.set_track_loop(hats, ${count})?;`, "", "let pcm = song.render_bars(8)?;");
     $("loopCode").textContent = code.join("\n");
     highlight($("loopCode"));
 }

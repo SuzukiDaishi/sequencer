@@ -26,7 +26,16 @@ rustc --edition=2021 docs/api_contract.rs -o "$workdir/demo"
 "$workdir/demo"
 ```
 
-最後の 3 行に発音時刻と向きが表示されます。休符の 1,000 ms には記録がありません。
+教材の出力では、同じ `A B C D` を [2 種類のループ](https://suzukidaishi.github.io/sequencer/#loop-mode) で鳴らしたときの最初の 8 マスを比較できます。
+
+| 方式 | 最初の 8 マス |
+| --- | --- |
+| 先頭に戻る `LoopMode::Forward` | A → B → C → D → A → B → C → D |
+| 折り返す `LoopMode::PingPong` | A → B → C → D → C → B → A → B |
+
+[4 マスの試聴](https://suzukidaishi.github.io/sequencer/#named-steps)で「折り返す」を選ぶと、`A → 逆B → 休 → D → 休 → 逆B` が 1 周です。両端は 1 周に 1 回ずつ通り、戻りも B の波形は逆再生のままです。[トラックとシーケンス](https://suzukidaishi.github.io/sequencer/#track-loops)には別々の方式を指定できます。
+
+教材の最後の 3 行には、元の 4 マスの発音時刻と向きが表示されます。休符の 1,000 ms には記録がありません。
 
 ```text
 0 ms: A

@@ -78,36 +78,111 @@ fn advancing_preserves_clock_invariant() {
 
 #[kani::proof]
 fn finite_pattern_stops_before_indexing() {
-    let (index, cycle, limit): (u64, usize, Option<u64>) = kani::any();
-    let slot = slot_index(index, cycle as u64, limit);
-    let playing = cycle != 0 && limit.map_or(true, |n| index < n);
-    assert_eq!(slot.is_some(), playing);
-    if let Some(i) = slot {
-        assert!(i < cycle);
+    let (index, length, limit, bounce): (u64, u64, Option<u64>, bool) = kani::any();
+    let mode = if bounce {
+        LoopMode::PingPong
+    } else {
+        LoopMode::Forward
+    };
+    if let Ok(mut plan) = LoopPlan::new(length, Loop::Forever, mode) {
+        // より強い条件として、周期の倍数に限らず任意の終端で検証する。
+        plan.limit = limit;
+        let slot = plan.position(index);
+        assert_eq!(slot.is_some(), limit.map_or(true, |end| index < end));
+        if let Some(i) = slot {
+            assert!(i < length);
+        }
     }
-}
-
-#[kani::proof]
-#[kani::solver(kissat)]
-fn repeating_a_finite_pattern() {
-    let (slots, count, times) = kani::any();
-    check_repeat(repeat_limit(slots, Some(count), times), count, times);
 }
 
 #[kani::proof]
 #[kani::solver(kissat)]
 fn repeating_a_whole_pattern() {
-    let (slots, times) = kani::any();
-    check_repeat(repeat_limit(slots, None, times), slots as u64, times);
-}
-
-fn check_repeat(result: Result<u64, &'static str>, count: u64, times: u64) {
-    let total = u128::from(count) * u128::from(times);
-    if times == 0 {
+    let (len, times): (u64, u64) = kani::any();
+    let result = LoopPlan::new(len, Loop::Times(times), LoopMode::Forward);
+    let total = u128::from(len) * u128::from(times);
+    if times == 0 || len == 0 {
         assert!(result.is_err());
     } else {
-        assert_eq!(result.ok(), u64::try_from(total).ok());
+        assert_eq!(result.ok().and_then(|p| p.limit), u64::try_from(total).ok());
     }
+}
+
+#[kani::proof]
+fn ping_pong_period_never_wraps() {
+    let len: u64 = kani::any();
+    let result = LoopPlan::new(len, Loop::Forever, LoopMode::PingPong);
+    if len == 0 {
+        assert!(result.is_err());
+    } else {
+        let expected = u128::from(len) + u128::from(len.saturating_sub(2));
+        assert_eq!(result.ok().map(|p| p.period), u64::try_from(expected).ok());
+    }
+}
+
+#[kani::proof]
+fn ping_pong_visits_both_ends_once() {
+    let (len, phase): (u64, u64) = kani::any();
+    // 1 周内の全位置を選ぶ。最後の位置の次は次周の先頭。
+    if let Ok(plan) = LoopPlan::new(len, Loop::Forever, LoopMode::PingPong) {
+        kani::assume(phase < plan.period);
+        let i = plan.source(phase);
+        let next = plan.source(if phase + 1 == plan.period {
+            0
+        } else {
+            phase + 1
+        });
+        assert!(i < len);
+        assert_eq!(i == 0, phase == 0);
+        assert_eq!(i == len - 1, phase == len - 1);
+        kani::cover!(len == 1 && next == i, "one slot");
+        kani::cover!(
+            len > 2 && phase == len - 1 && next == len - 2,
+            "turn at last slot"
+        );
+        if len == 1 {
+            assert_eq!(next, 0);
+        } else if phase < len - 1 {
+            assert_eq!(next, i + 1);
+        } else {
+            assert_eq!(next + 1, i);
+        }
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn repeating_a_finite_pattern() {
+    // 内側は A ~B . ~B、外側は A ~B . ~B . ~B の 6 マス。両側の端を重ねない。
+    let (times, index): (u64, u64) = kani::any();
+    kani::assume(times > 0 && times <= u64::MAX / 6);
+    let slots = vec![
+        Cue::Play('A').hit(),
+        Cue::Reverse('B').hit(),
+        Cue::Rest.hit(),
+    ];
+    let pattern = Pattern {
+        slots,
+        loops: Vec::new(),
+    }
+    .looped(Loop::Times(1), LoopMode::PingPong)
+    .unwrap()
+    .looped(Loop::Times(times), LoopMode::PingPong)
+    .unwrap();
+    let step = pattern.step_at(index, ms(500));
+    if index / 6 >= times {
+        assert!(step.is_none());
+        return;
+    }
+    let expected = match index % 6 {
+        0 => Some(('A', false)),
+        2 | 4 => None,
+        _ => Some(('B', true)),
+    };
+    assert_eq!(
+        step.unwrap().hit.map(|h| (h.key.unwrap(), h.reversed)),
+        expected
+    );
 }
 
 #[kani::proof]
@@ -257,7 +332,12 @@ fn named_pattern_preserves_rests_until_the_last_cycle() {
         Cue::Rest.hit(),
         Cue::Play('D').hit(),
     ];
-    let pattern = Pattern { slots, limit: None }.repeat(times).unwrap();
+    let pattern = Pattern {
+        slots,
+        loops: Vec::new(),
+    }
+    .repeat(times)
+    .unwrap();
     let step = pattern.step_at(index, ms(500));
     if index / 4 >= times {
         assert!(step.is_none());

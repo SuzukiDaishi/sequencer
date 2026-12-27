@@ -71,6 +71,26 @@ class GuideTests(unittest.TestCase):
         page.locator("#cueReset").click()
         self.assertEqual(page.locator("#cueReadout").text_content(), "A → 逆B → 休 → D")
 
+    def test_cue_loops(self):
+        page = self.page
+        page.evaluate("window.originalCues = mixCues()")
+        for mode, cycle in [("forward", [0, 1, 2, 3]), ("pingpong", [0, 1, 2, 3, 2, 1])]:
+            page.locator("#cueLoop").select_option(mode)
+            self.assertEqual(page.evaluate("cueOrder"), cycle * 2)
+            self.assertEqual(page.locator("#cueDuration").text_content(),
+                             f"1 周 {len(cycle)} マス · 試聴 {len(cycle)} 秒")
+            page.evaluate("""order => {
+                const pcm = mixCues();
+                if (pcm.length !== order.length * cueLength) throw Error("duration");
+                for (let i = 0; i < pcm.length; i++) {
+                    const slot = order[Math.floor(i / cueLength)];
+                    const src = slot * cueLength + i % cueLength;
+                    if (pcm[i] !== window.originalCues[src]) throw Error("sample " + i);
+                }
+            }""", cycle * 2)
+        page.locator("#cueReset").click()
+        self.assertEqual(page.evaluate("cueOrder"), [0, 1, 2, 3])
+
     def test_cue_tail_and_silence(self):
         # 長い音を逆再生したとき、次の休符に入っても末尾まで再生する。
         self.page.evaluate("""() => {
@@ -91,12 +111,15 @@ class GuideTests(unittest.TestCase):
     def test_generated_cues_compile(self):
         # 公開 API 案の song.track より前を、実際の教材と合わせてコンパイルする。
         cases = []
-        for tokens in ["A ~B . D", ". . . .", "~B ~B ~B ~B", "D A B D"]:
+        modes = {"once": "", "forward": ".repeat(2)?",
+                 "pingpong": ".looped(Loop::Times(2), LoopMode::PingPong)?"}
+        for tokens, mode in itertools.product(["A ~B . D", ". . . .", "~B ~B ~B ~B", "D A B D"], modes):
+            self.page.locator("#cueLoop").select_option(mode)
             self.page.evaluate("s => { cues = s.split(' '); drawCues(); }", tokens)
             for code_id in ["cueCode", "cueArray"]:
                 code = self.page.locator("#" + code_id).text_content()
                 body = code.removesuffix("song.track(kit, pattern)?;")
-                cases.append(body + f'assert_eq!(pattern, kit.pattern("{tokens}")?);')
+                cases.append(body + f'assert_eq!(pattern, kit.pattern("{tokens}")?{modes[mode]});')
         with tempfile.TemporaryDirectory() as tmp:
             source = (DOCS / "api_contract.rs").read_text(encoding="utf-8")
             path = Path(tmp) / "examples.rs"
@@ -109,7 +132,7 @@ class GuideTests(unittest.TestCase):
 
     def test_cancel_while_waiting_for_audio(self):
         self.page.evaluate("""async () => {
-            for (const cancel of ["toggle", "edit", "leave"]) {
+            for (const cancel of ["toggle", "edit", "loop", "leave"]) {
                 let ready, attempted = false;
                 audioContext = {
                     resume: () => new Promise(resolve => ready = resolve),
@@ -119,6 +142,7 @@ class GuideTests(unittest.TestCase):
                 if ($("cuePlay").textContent !== "キャンセル") throw Error("missing action");
                 if (cancel === "toggle") $("cuePlay").click();
                 if (cancel === "edit") $("cueFlip").click();
+                if (cancel === "loop") $("cueLoop").dispatchEvent(new Event("change"));
                 if (cancel === "leave") window.dispatchEvent(new Event("pagehide"));
                 ready();
                 await request;
@@ -192,20 +216,57 @@ class GuideTests(unittest.TestCase):
                 self.assertEqual("set_track_tempo" in result[2], hat != "follow")
 
     def test_nested_loops(self):
-        for (repeat, count, bpm), result in self.settings(
+        for (inner, repeat, bpm, outer, count), result in self.settings(
             "loopFigure",
             """[$("loopHats").textContent, $("loopHats").querySelectorAll(".loop-start").length,
-                $("loopCode").textContent]""",
+                $("loopCode").textContent, loopScore().cycle.map(e => e.name + e.slot),
+                Array.from($("loopPulses").children, el => el.classList.contains("hit-on")),
+                $("loopResult").textContent]""",
         ):
-            with self.subTest(repeat=repeat, count=count, bpm=bpm):
-                phrase = "A" * int(repeat) + "B"
-                visible = math.ceil(16 * int(bpm) / 240)
+            with self.subTest(inner=inner, repeat=repeat, outer=outer, count=count, bpm=bpm):
+                a = ["A0", "A1", "A2", "A3"]
+                if inner == "pingpong":
+                    a += ["A2", "A1"]
+                phrase = a * int(repeat) + ["B0", "B1", "B2", "B3"]
+                cycle = phrase if outer == "forward" else phrase + phrase[-2:0:-1]
+                visible = math.ceil(16 * int(bpm) / 60)
                 cycles = visible if count == "forever" else int(count)
-                expected = (phrase * cycles)[:visible]
-                self.assertEqual(result[0], expected)
-                self.assertEqual(result[1], math.ceil(len(expected) / len(phrase)))
-                mode = "Loop::Forever" if count == "forever" else f"Loop::Times({count})"
-                self.assertIn(mode, result[2])
+                expected = (cycle * cycles)[:visible]
+                self.assertEqual(result[3], cycle)
+                self.assertEqual(result[4], [step in {"A0", "A2", "B0", "B2", "B3"} for step in expected])
+                self.assertIn(f"1 周 {len(cycle)} マス", result[5])
+                if inner == outer == "forward":
+                    self.assertEqual(result[0], "".join(step[0] for step in expected[::4]))
+                self.assertEqual(result[1], math.ceil(len(expected) / len(cycle)))
+                rule = (f"repeat({repeat})" if inner == "forward" else
+                        f"looped(Loop::Times({repeat}), LoopMode::PingPong)")
+                self.assertIn(f"a.{rule}?.then(b)", result[2])
+                times = "Loop::Forever" if count == "forever" else f"Loop::Times({count})"
+                call = (f"set_track_loop(hats, {times})" if outer == "forward" else
+                        f"set_track_loop_with(hats, {times}, LoopMode::PingPong)")
+                self.assertIn(call, result[2])
+
+    def test_loop_audio(self):
+        # 1 サンプルの試験信号で、異なる時計の発音位置と周回の終端を検査する。
+        page = self.page
+        page.evaluate("() => { cueSamples.A = [1]; cueSamples.D = [1]; }")
+        for name in ["phraseMode", "trackMode"]:
+            page.locator("#" + name).select_option("pingpong")
+        page.locator("#phraseCount").select_option("1")
+        page.locator("#trackCount").select_option("1")
+        page.locator("#loopTempo").select_option("100")
+        page.evaluate("""() => {
+            const pcm = mixLoops(loopScore());
+            if (pcm.length !== rate * 16) throw Error("output duration");
+            const hits = [0, 2, 4, 6, 8, 9, 10, 12, 14, 16];
+            for (let i = 0; i < pcm.length; i++) {
+                const kick = i % 24000 === 0 ? Math.fround(.55) : 0;
+                const hat = hits.includes(i / 28800) ? .75 : 0;
+                if (pcm[i] !== Math.fround(kick + hat)) throw Error("sample " + i);
+            }
+        }""")
+        page.locator("#resetLoops").click()
+        self.assertEqual(page.locator("#loopHats").text_content(), "AABAAB")
 
     def test_channel_routes(self):
         layouts = {
