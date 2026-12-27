@@ -1,0 +1,25 @@
+name: Kani verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install Kani
+        run: |
+          cargo +stable install --locked --version '=0.69.0' kani-verifier
+          cargo kani setup
+      - name: Verify the Rust examples
+        run: python3 verification/verify.py

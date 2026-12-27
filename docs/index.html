@@ -335,6 +335,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <b>HANDS-ON</b>
   <a href="#example"><span>08</span>動かせる Rust コード</a>
   <a href="#testing"><span>09</span>検証と設計課題</a>
+  <a href="#formal" class="sub"><span>→</span>Kani による形式検証</a>
   <a href="#review" class="sub"><span>→</span>実装前のレビュー</a>
   <a href="#dsp"><span>10</span>オフライン DSP</a>
   <a href="#bpm-estimation" class="sub"><span>→</span>BPM と拍位置の推定</a>
@@ -649,12 +650,14 @@ engine.render_to(&amp;mut io)?;</code></pre></div>
     <div class="snippet"><div class="codehead"><span>channels.rs · 行列とフレーム数の検証</span><button data-copy="channelMath">コピー</button></div>
 <pre><code id="channelMath">use std::f32::consts::FRAC_1_SQRT_2 as S;
 
+fn same_frames&lt;const I: usize, const O: usize&gt;(src: usize, dst: usize) -&gt; bool {
+    I != 0 &amp;&amp; O != 0 &amp;&amp; src % I == 0 &amp;&amp; dst % O == 0 &amp;&amp; src / I == dst / O
+}
+
 fn convert&lt;const I: usize, const O: usize&gt;(
     input: &amp;[f32], output: &amp;mut [f32], rows: &amp;[[f32; I]; O],
 ) -&gt; Result&lt;(), &amp;'static str&gt; {
-    if I == 0 || O == 0 || input.len() % I != 0 || output.len() % O != 0
-        || input.len() / I != output.len() / O
-    {
+    if !same_frames::&lt;I, O&gt;(input.len(), output.len()) {
         return Err("invalid frame count");
     }
     if rows.iter().flatten().any(|k| !k.is_finite()) {
@@ -1749,7 +1752,7 @@ rustc --edition=2021 --test api_contract.rs -o checks
 ./checks</code></pre></div>
   <p>教材の <code>kit.prepare(pattern.repeat(1)?, ms(500))?</code> は、実際に使う Kit と譜面の組み合わせを検査し、1 周分の発音規則を作ります。<code>repeat(2)?</code> で 2 周、<code>repeat</code> を外すと書き出す間は曲が続きます。2 周を最後まで記録するには <code>trace</code> の出力終端も 192,000 に変更します。本体の API 案では登録・準備時にこの検査を行います。</p>
   <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて二つの音を重ねたときの設定と、<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
-  <p><code>trace</code> の最後の引数は、元の時刻を受け取り、移動量を符号付きフレーム数で返します。たとえば <code>trace(tone, rhythm, 6000, 128, 240, |_| -240)?</code> は一律 5 ms の前倒しです。曲頭の音は 0 に留まり、元の位置が 6,000 の音は 5,760 で出ます。書き出す範囲は補正後の時刻で判定します。<a href="#review">境界条件のレビューを見る</a>。</p>
+  <p><code>trace</code> の最後の引数は、元の時刻を受け取り、移動量を符号付きフレーム数で返します。たとえば <code>trace(tone, rhythm, 6000, 128, 240, |_| -240)?</code> は一律 5 ms の前倒しです。曲頭の音は 0 に留まり、元の位置が 6,000 の音は 5,760 で出ます。書き出す範囲は補正後の時刻で判定します。<a href="#formal">先読みの形式検証</a>と<a href="#review">境界条件のレビュー</a>も参照してください。</p>
   <p class="note">この教材は 48 kHz・整数ミリ秒・オフライン専用の小さな検証例です。拍の変換、実時間のキュー、実際の DSP、公開クレートは含みません。HTML 単体で読んでいる場合は <a href="https://github.com/SuzukiDaishi/sequencer/blob/main/docs/api_contract.rs">GitHub のソース</a>からも取得できます。音を出力する教材は<a href="#example">第 8 章</a>です。</p>
 
   <h3 id="runtime">7.6　アプリ側で再生し、イベントを受け取る</h3>
@@ -2016,8 +2019,16 @@ fn drum(track: usize) -&gt; Vec&lt;f64&gt; {
 }
 
 // 3. 4/4 拍子、四分音符あたり 4 ステップ。原点から計算して丸める。
+fn frame_at(step: usize, bpm: usize) -&gt; usize {
+    (step * RATE * 15 + bpm / 2) / bpm
+}
+
 fn frame(step: usize) -&gt; usize {
-    (step * RATE * 15 + BPM / 2) / BPM
+    frame_at(step, BPM)
+}
+
+fn slot_for(hit: usize, reverse: bool) -&gt; usize {
+    if reverse { STEPS - 1 - hit } else { hit }
 }
 
 // 4. 各音を発音位置から加算。小節末を越える余韻はここでは切る。
@@ -2033,7 +2044,7 @@ fn render() -&gt; Result&lt;Vec&lt;f64&gt;, String&gt; {
             pcm.reverse();
         }
         for hit in hits {
-            let slot = if REVERSE_STEPS { STEPS - 1 - hit } else { hit };
+            let slot = slot_for(hit, REVERSE_STEPS);
             for (dst, src) in mix[frame(slot)..].iter_mut().zip(&amp;pcm) {
                 *dst += *src;
             }
@@ -2043,6 +2054,10 @@ fn render() -&gt; Result&lt;Vec&lt;f64&gt;, String&gt; {
 }
 
 // 5. PCM 16 bit、1 ch、リトルエンディアンで保存。既存ファイルは保護する。
+fn pcm16(sample: f64) -&gt; i16 {
+    (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16
+}
+
 fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     let mix = render()?;
     let bytes = (mix.len() * 2) as u32;
@@ -2060,7 +2075,7 @@ fn main() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     out.write_all(b"data")?;
     out.write_all(&amp;bytes.to_le_bytes())?;
     for sample in &amp;mix {
-        let value = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
+        let value = pcm16(*sample);
         out.write_all(&amp;value.to_le_bytes())?;
     }
     out.flush()?;
@@ -2125,6 +2140,30 @@ mod tests {
 <section id="testing">
   <span class="chapter">09 &nbsp; / &nbsp; VERIFICATION</span>
   <h2>動作を確かめる</h2>
+  <h3 id="formal">Kani で Rust の処理を形式検証する</h3>
+  <p>発音の補正量が最小の <code>i64::MIN</code> だったら、時刻の計算は安全でしょうか。<a href="https://model-checking.github.io/kani/">Kani</a> は変数を記号として扱い、指定した範囲内で条件を破る入力が存在するかを調べます。この例では、符号付き 128 ビット整数で書いた仕様と <code>scheduled_frame</code> の結果を比較します。</p>
+  <div class="callout"><strong>先読みから漏れる音はあるか。</strong><br>
+    出力区間の終端を <code>stop</code>、前倒しの上限を <code>early</code> とします。先読みを終えた時点で、未確認の音の元時刻は <code>stop + early</code> 以上です。許可された補正後の時刻は必ず <code>stop</code> 以上になります。等号のとき、その音を鳴らすのは次の区間です。上限の加算があふれたときはエラーで止めます。
+  </div>
+  <div class="tbl"><table>
+    <thead><tr><th>検証対象</th><th>入力の範囲と保証する性質</th></tr></thead>
+    <tbody>
+      <tr><td>時計と先読み</td><td>時刻・幅は <code>u64</code>、移動量は <code>i64</code> の全域。正のブロックで出力が前進し、曲頭より前は 0 に揃い、終端ちょうどの音は除外されます。時刻とマスの番号については、初期状態で成り立つ <code>index ≤ next</code> が 1 マス進むごとに保たれることを検証します。</td></tr>
+      <tr><td>譜面と繰り返し</td><td>0〜3 バイトの全トークンの解釈、反復の積のオーバーフロー、マス番号の範囲を検証します。<a href="#named-steps">A → 逆B → 休 → D</a> は総数が <code>u64</code> に収まるすべての正の周回数と任意の位置で、休符と演奏終了を区別します。</td></tr>
+      <tr><td>発音と加工</td><td>休符は発音の加工や時刻補正を消費しません。2 枝のレイヤーでは片方のゲインと反転が他方に漏れません。2 音の予約では、すべての時刻と区間境界について同時刻の順序と取り出す個数を検証します。</td></tr>
+      <tr><td>チャンネル変換</td><td>1 → 2、2 → 1、6 → 2 の各変換で長さが同じフレーム数になる条件を検証します。任意の <code>f32</code> 2 フレームを左右に複製する場合と、モノラルで 2 倍に増幅する場合は、不正値や出力のあふれで途中まで書き込まないことも検証します。</td></tr>
+      <tr><td>補間と WAV</td><td>波形 <code>[0, 1]</code> の先頭 0〜2 要素で読み取り境界を確認します。第 8 章の 60〜180 BPM の全整数値で、16 分音符の位置が単調に増え、誤差が半フレーム以内に収まります。譜面の二重反転と、有限の <code>f64</code> から PCM 16 bit への変換時の符号と飽和も対象です。</td></tr>
+    </tbody>
+  </table></div>
+  <h4>リポジトリで再実行する</h4>
+  <p>Linux x86_64、rustup、安定版 Rust、Python 3 を使います。最初の 2 行は初回の準備です。リポジトリのルートで実行してください。</p>
+  <div class="snippet"><div class="codehead"><span>ターミナル · 形式検証</span><button data-copy="verifyKani">コピー</button></div>
+<pre><code id="verifyKani">cargo +stable install --locked --version '=0.69.0' kani-verifier
+cargo kani setup
+python3 verification/verify.py</code></pre></div>
+  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 13 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">波形・WAV の 7 件</a>はこの HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 8 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
+  <p class="note">保証は各検証関数に書かれた前提と範囲に限られます。任意の長さの曲を通した <code>trace</code> 全体、任意のユーザー実装、ブラウザの再生、ファイル入出力、未実装の公開 API や DSP は含みません。既存の実行テストは、部品の接続や入出力を確かめるために残しています。</p>
+  <h3>書き出した WAV 教材の動作確認</h3>
   <p>第 8 章のソースには四つのテストが含まれます。同じフォルダから実行してください。テスト時は WAV を書き込まないので、既存ファイルがある状態でも実行できます。</p>
   <div class="snippet"><div class="codehead"><span>ターミナル · テスト</span><button data-copy="test">コピー</button></div>
 <pre><code id="test">rustc --edition=2021 --test render.rs -o checks

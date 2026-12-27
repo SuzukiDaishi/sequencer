@@ -2,8 +2,13 @@
 //! rustc --edition=2021 api_contract.rs -o demo && ./demo
 //! rustc --edition=2021 --test api_contract.rs -o checks && ./checks
 //! 時刻は 48 kHz・整数ミリ秒限定。Vec を使うオフライン検証用で、実時間処理用ではない。
+//! リポジトリ全体の形式検証は python3 verification/verify.py で実行する。
 
 use std::collections::BTreeMap;
+
+#[cfg(kani)]
+#[path = "../verification/contract.rs"]
+mod proofs;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Hit {
@@ -152,13 +157,40 @@ impl TryFrom<&str> for Cue {
     type Error = String;
 
     fn try_from(token: &str) -> Result<Self, String> {
-        match token.as_bytes() {
-            b"." => Ok(Cue::Rest),
-            [key @ b'A'..=b'Z'] => Ok(Cue::Play(*key as char)),
-            [b'~', key @ b'A'..=b'Z'] => Ok(Cue::Reverse(*key as char)),
-            _ => Err(format!("invalid token {token:?}")),
+        Self::decode(token.as_bytes()).ok_or_else(|| format!("invalid token {token:?}"))
+    }
+}
+
+impl Cue {
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            b"." => Some(Self::Rest),
+            [key @ b'A'..=b'Z'] => Some(Self::Play(*key as char)),
+            [b'~', key @ b'A'..=b'Z'] => Some(Self::Reverse(*key as char)),
+            _ => None,
         }
     }
+
+    fn hit(self) -> Option<Hit> {
+        let (key, reversed) = match self {
+            Self::Rest => return None,
+            Self::Play(key) => (key, false),
+            Self::Reverse(key) => (key, true),
+        };
+        Some(Hit {
+            velocity: 1.0,
+            key: Some(key),
+            reversed,
+        })
+    }
+}
+
+// 終了と休符を分ける。休符にもマス番号がある。
+fn slot_index(index: u64, cycle: u64, limit: Option<u64>) -> Option<usize> {
+    if cycle == 0 || limit.is_some_and(|end| index >= end) {
+        return None;
+    }
+    Some((index % cycle) as usize)
 }
 
 #[derive(Debug, PartialEq)]
@@ -169,14 +201,28 @@ struct Pattern {
 }
 
 impl Pattern {
+    fn step_at(&self, index: u64, advance: Millis) -> Option<Step> {
+        let i = slot_index(index, self.slots.len() as u64, self.limit)?;
+        Some(Step {
+            hit: self.slots[i],
+            advance,
+        })
+    }
+
     fn repeat(mut self, times: u64) -> Result<Self, &'static str> {
-        if times == 0 {
-            return Err("zero repeats");
-        }
-        let count = self.limit.unwrap_or(self.slots.len() as u64);
-        self.limit = Some(count.checked_mul(times).ok_or("too many steps")?);
+        self.limit = Some(repeat_limit(self.slots.len(), self.limit, times)?);
         Ok(self)
     }
+}
+
+fn repeat_limit(slots: usize, previous: Option<u64>, times: u64) -> Result<u64, &'static str> {
+    if times == 0 {
+        return Err("zero repeats");
+    }
+    previous
+        .unwrap_or(slots as u64)
+        .checked_mul(times)
+        .ok_or("too many steps")
 }
 
 impl<T: Tone> Kit<T> {
@@ -202,22 +248,13 @@ impl<T: Tone> Kit<T> {
         let mut hits = Vec::new();
         for (i, cue) in cues.into_iter().enumerate() {
             let cue = cue.try_into().map_err(|err| format!("step {i}: {err}"))?;
-            let (key, reversed) = match cue {
-                Cue::Rest => {
-                    hits.push(None);
-                    continue;
+            let hit = cue.hit();
+            if let Some(key) = hit.and_then(|h| h.key) {
+                if !self.0.contains_key(&key) {
+                    return Err(format!("step {i}: unknown key {key}"));
                 }
-                Cue::Play(key) => (key, false),
-                Cue::Reverse(key) => (key, true),
-            };
-            if !self.0.contains_key(&key) {
-                return Err(format!("step {i}: unknown key {key}"));
             }
-            hits.push(Some(Hit {
-                velocity: 1.0,
-                key: Some(key),
-                reversed,
-            }));
+            hits.push(hit);
         }
         if hits.is_empty() {
             return Err("empty pattern".into());
@@ -244,17 +281,7 @@ impl<T: Tone> Kit<T> {
                 }
             }
         }
-        let cycle = pattern.slots.len() as u64;
-        let rhythm = generate(move |step| {
-            if pattern.limit.is_some_and(|limit| step.index >= limit) {
-                return None;
-            }
-            let i = (step.index % cycle) as usize;
-            Some(Step {
-                hit: pattern.slots[i],
-                advance,
-            })
-        });
+        let rhythm = generate(move |step| pattern.step_at(step.index, advance));
         Ok((self, rhythm))
     }
 }
@@ -323,6 +350,72 @@ trait SequenceExt: Sequence + Sized {
 }
 impl<S: Sequence> SequenceExt for S {}
 
+// 出力は [start, stop)、生成は元の時刻が horizon 未満の候補まで。
+fn window(start: u64, block: u64, end: u64, earliest: u64) -> Result<(u64, u64), &'static str> {
+    let stop = start.saturating_add(block).min(end);
+    let horizon = stop.checked_add(earliest).ok_or("time overflow")?;
+    Ok((stop, horizon))
+}
+
+fn step_frames(duration: Millis) -> Result<u64, &'static str> {
+    let frames = u64::from(duration.0) * 48;
+    if frames == 0 {
+        return Err("zero advance");
+    }
+    Ok(frames)
+}
+
+fn advance(next: u64, index: u64, frames: u64) -> Result<(u64, u64), &'static str> {
+    let next = next.checked_add(frames).ok_or("time overflow")?;
+    let index = index.checked_add(1).ok_or("too many steps")?;
+    Ok((next, index))
+}
+
+fn scheduled_frame(
+    next: u64,
+    delta: i64,
+    earliest: u64,
+    end: u64,
+) -> Result<Option<u64>, &'static str> {
+    let frame = if delta < 0 {
+        let early = delta.unsigned_abs();
+        if early > earliest {
+            return Err("lookahead exceeded");
+        }
+        next.saturating_sub(early)
+    } else {
+        next.checked_add(delta as u64).ok_or("time overflow")?
+    };
+    Ok((frame < end).then_some(frame))
+}
+
+impl Step {
+    // 休符と不正な強さでは、状態を持つ補正関数を消費しない。
+    fn schedule(
+        self,
+        next: u64,
+        earliest: u64,
+        end: u64,
+        shift: &mut impl FnMut(u64) -> i64,
+    ) -> Result<Option<(u64, Hit)>, &'static str> {
+        let Some(hit) = self.hit else { return Ok(None) };
+        if !(0.0..=1.0).contains(&hit.velocity) {
+            return Err("invalid velocity");
+        }
+        Ok(scheduled_frame(next, shift(next), earliest, end)?.map(|frame| (frame, hit)))
+    }
+}
+
+fn ready_count(pending: &mut [(u64, Hit)], stop: u64, finished: bool) -> usize {
+    pending.sort_by_key(|&(frame, _)| frame);
+    // None 以降は新たな候補が来ない。区間内の予約だけを時刻順に出し切る。
+    if finished {
+        pending.len()
+    } else {
+        pending.partition_point(|&(frame, _)| frame < stop)
+    }
+}
+
 // 一度だけ生成した候補を、確定時刻の順に Tone へ渡す。
 // shift は符号付きの補正量を返す。earliest は最大の前倒し幅（フレーム単位）。
 fn trace(
@@ -340,46 +433,20 @@ fn trace(
         return Err("empty block");
     }
     while start < end {
-        let stop = start.saturating_add(block).min(end);
-        let horizon = stop.checked_add(earliest).ok_or("time overflow")?;
+        let (stop, horizon) = window(start, block, end, earliest)?;
         let mut finished = false;
         while next < horizon {
             let Some(step) = rhythm.next_step(StepContext { index }) else {
                 finished = true;
                 break;
             };
-            let frames = u64::from(step.advance.0) * 48;
-            if frames == 0 {
-                return Err("zero advance");
+            let frames = step_frames(step.advance)?;
+            if let Some(event) = step.schedule(next, earliest, end, &mut shift)? {
+                pending.push(event);
             }
-            if let Some(hit) = step.hit {
-                if !(0.0..=1.0).contains(&hit.velocity) {
-                    return Err("invalid velocity");
-                }
-                let delta = shift(next);
-                let frame = if delta < 0 {
-                    let early = delta.unsigned_abs();
-                    if early > earliest {
-                        return Err("lookahead exceeded");
-                    }
-                    next.saturating_sub(early)
-                } else {
-                    next.checked_add(delta as u64).ok_or("time overflow")?
-                };
-                if frame < end {
-                    pending.push((frame, hit));
-                }
-            }
-            next = next.checked_add(frames).ok_or("time overflow")?;
-            index += 1;
+            (next, index) = advance(next, index, frames)?;
         }
-        pending.sort_by_key(|&(frame, _)| frame);
-        // None 以降は新たな候補が来ない。区間内の予約だけを時刻順に出し切る。
-        let count = if finished {
-            pending.len()
-        } else {
-            pending.partition_point(|&(frame, _)| frame < stop)
-        };
+        let count = ready_count(&mut pending, stop, finished);
         for (frame, hit) in pending.drain(..count) {
             debug_assert!(frame >= start);
             let mut error = None;

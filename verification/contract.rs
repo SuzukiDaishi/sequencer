@@ -1,0 +1,275 @@
+//! docs/api_contract.rs が cfg(kani) のときだけ読み込む。
+//! 反例を探す範囲は各引数の型全体。領域を絞る箇所には前提を明記する。
+use super::*;
+
+#[kani::proof]
+#[kani::solver(kissat)]
+fn shift_matches_signed_time() {
+    let (next, delta, early, end): (u64, i64, u64, u64) = kani::any();
+    // 仕様は符号付きの広い型で書く。i64::MIN の絶対値も表せる。
+    let time = i128::from(next) + i128::from(delta);
+    let actual = scheduled_frame(next, delta, early, end);
+    kani::cover!(
+        delta == i64::MIN && actual == Ok(Some(0)),
+        "largest advance clamps to zero"
+    );
+    kani::cover!(
+        time == i128::from(end) && actual == Ok(None),
+        "exclusive end"
+    );
+    if i128::from(delta) < -i128::from(early) || time > i128::from(u64::MAX) {
+        assert!(actual.is_err());
+    } else if time.max(0) >= i128::from(end) {
+        assert_eq!(actual, Ok(None));
+    } else {
+        assert_eq!(actual, Ok(Some(time.max(0) as u64)));
+    }
+}
+
+#[kani::proof]
+fn window_advances_without_wrapping() {
+    let (start, block, end, early): (u64, u64, u64, u64) = kani::any();
+    // trace の外側のループに入る条件。
+    kani::assume(start < end && block > 0);
+    let width = block.min(end - start);
+    let expected = start + width;
+    let horizon = u128::from(expected) + u128::from(early);
+    match window(start, block, end, early) {
+        Ok((stop, until)) => {
+            assert!(start < stop && stop <= end);
+            assert_eq!(stop, expected);
+            assert_eq!(u128::from(until), horizon);
+        }
+        Err(_) => assert!(horizon > u128::from(u64::MAX)),
+    }
+}
+
+#[kani::proof]
+fn unexamined_hits_cannot_land_in_the_closed_prefix() {
+    let (start, block, end, early, next, delta): (u64, u64, u64, u64, u64, i64) = kani::any();
+    kani::assume(start < end && block > 0);
+    if let Ok((stop, horizon)) = window(start, block, end, early) {
+        if let Ok(Some(frame)) = scheduled_frame(next, delta, early, end) {
+            // 次の区間では start = stop。すでに出力した範囲には戻らない。
+            kani::cover!(next == horizon && frame == stop, "tight lookahead bound");
+            if next >= horizon {
+                assert!(frame >= stop);
+            }
+        }
+    }
+}
+
+#[kani::proof]
+#[kani::solver(kissat)]
+fn advancing_preserves_clock_invariant() {
+    let (next, index, duration): (u64, u64, u32) = kani::any();
+    // (0, 0) から始まり、休符も含めて各マスで維持する帰納的不変条件。
+    kani::assume(index <= next);
+    let expected = u128::from(next) + u128::from(duration) * 48;
+    let result = step_frames(ms(duration)).and_then(|frames| advance(next, index, frames));
+    if duration == 0 || expected > u128::from(u64::MAX) {
+        assert!(result.is_err());
+    } else {
+        let (after, step) = result.unwrap();
+        assert_eq!(u128::from(after), expected);
+        assert!(after > next && step == index + 1 && step <= after);
+    }
+}
+
+#[kani::proof]
+fn finite_pattern_stops_before_indexing() {
+    let (index, cycle, limit): (u64, usize, Option<u64>) = kani::any();
+    let slot = slot_index(index, cycle as u64, limit);
+    let playing = cycle != 0 && limit.map_or(true, |n| index < n);
+    assert_eq!(slot.is_some(), playing);
+    if let Some(i) = slot {
+        assert!(i < cycle);
+    }
+}
+
+#[kani::proof]
+#[kani::solver(kissat)]
+fn repeating_a_finite_pattern() {
+    let (slots, count, times) = kani::any();
+    check_repeat(repeat_limit(slots, Some(count), times), count, times);
+}
+
+#[kani::proof]
+#[kani::solver(kissat)]
+fn repeating_a_whole_pattern() {
+    let (slots, times) = kani::any();
+    check_repeat(repeat_limit(slots, None, times), slots as u64, times);
+}
+
+fn check_repeat(result: Result<u64, &'static str>, count: u64, times: u64) {
+    let total = u128::from(count) * u128::from(times);
+    if times == 0 {
+        assert!(result.is_err());
+    } else {
+        assert_eq!(result.ok(), u64::try_from(total).ok());
+    }
+}
+
+#[kani::proof]
+fn token_to_hit() {
+    // 有効な最長トークンは 2 バイト。空・1・2・3 バイトの全ビット列。
+    let bytes: [u8; 3] = kani::any();
+    let n: usize = kani::any();
+    kani::assume(n <= bytes.len());
+    let decoded = Cue::decode(&bytes[..n]).map(Cue::hit);
+    if n == 1 && bytes[0] == b'.' {
+        assert_eq!(decoded, Some(None));
+    } else if (n == 1 || (n == 2 && bytes[0] == b'~')) && bytes[n - 1].is_ascii_uppercase() {
+        let hit = decoded.unwrap().unwrap();
+        assert_eq!(hit.key, Some(char::from(bytes[n - 1])));
+        assert_eq!(hit.reversed, n == 2);
+        assert_eq!(hit.velocity, 1.0);
+    } else {
+        assert!(decoded.is_none());
+    }
+}
+
+#[kani::proof]
+fn map_only_touches_hits() {
+    let (rest, reversed, duration, index): (bool, bool, u32, u64) = kani::any();
+    let mut calls = 0;
+    let result = generate(|s| {
+        assert_eq!(s.index, index);
+        Some(Step {
+            hit: (!rest).then_some(Hit {
+                reversed,
+                ..Hit::plain(1.0)
+            }),
+            advance: ms(duration),
+        })
+    })
+    .map_hits(|mut h| {
+        calls += 1;
+        h.reversed = !h.reversed;
+        h
+    })
+    .next_step(StepContext { index })
+    .unwrap();
+    assert_eq!(result.advance.0, duration);
+    assert_eq!(calls, if rest { 0 } else { 1 });
+    assert_eq!(result.hit.map(|h| h.reversed), (!rest).then_some(!reversed));
+}
+
+#[kani::proof]
+#[kani::unwind(4)]
+fn layer_isolates_direction_and_gain() {
+    let (frame, reversed, amount): (u64, bool, f32) = kani::any();
+    let left = Sample("left").reverse().gain(amount);
+    if !amount.is_finite() || amount < 0.0 {
+        assert!(left.is_err());
+        return;
+    }
+    let mut pair = left.unwrap().layer(Sample("right")).reverse();
+    let mut log = Vec::with_capacity(2);
+    let mut error = None;
+    pair.trigger(&mut TriggerContext {
+        frame,
+        reversed,
+        hit: Hit::plain(1.0),
+        gain: 1.0,
+        log: &mut log,
+        error: &mut error,
+    });
+    assert!(error.is_none());
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[0].frame, frame);
+    assert_eq!(log[1].frame, frame);
+    assert_eq!(log[0].level, amount);
+    assert_eq!(log[1].level, 1.0);
+    assert_eq!(log[0].reversed, reversed);
+    assert_eq!(log[1].reversed, !reversed);
+}
+
+// 2 音の全時刻と任意のブロック境界で、安定整列と振り分けをまとめて検査する。
+#[kani::proof]
+#[kani::unwind(4)]
+fn two_hits_are_partitioned_in_stable_order() {
+    let (a, b, stop, finished): (u64, u64, u64, bool) = kani::any();
+    let mut pending = [
+        (a, Hit::plain(1.0)),
+        (
+            b,
+            Hit {
+                reversed: true,
+                ..Hit::plain(1.0)
+            },
+        ),
+    ];
+    let count = ready_count(&mut pending, stop, finished);
+    kani::cover!(a == b && count == 2 && !finished, "stable tie");
+    kani::cover!(
+        b < stop && stop == a && count == 1,
+        "reordered across boundary"
+    );
+    assert_eq!(
+        count,
+        usize::from(finished || a < stop) + usize::from(finished || b < stop)
+    );
+    assert_eq!(pending[0].0, a.min(b));
+    assert_eq!(pending[1].0, a.max(b));
+    assert_eq!(pending[0].1.reversed, b < a);
+    assert_eq!(pending[1].1.reversed, b >= a);
+}
+
+#[kani::proof]
+fn only_valid_hits_consume_a_shift() {
+    let (rest, velocity, reversed, next): (bool, f32, bool, u64) = kani::any();
+    let hit = Hit {
+        velocity,
+        key: Some('B'),
+        reversed,
+    };
+    let step = Step {
+        hit: (!rest).then_some(hit),
+        advance: ms(1),
+    };
+    let mut calls = 0;
+    let result = step.schedule(next, 0, u64::MAX, &mut |t| {
+        assert_eq!(t, next);
+        calls += 1;
+        0
+    });
+    let valid = velocity.is_finite() && velocity >= 0.0 && velocity <= 1.0;
+    assert_eq!(calls, u8::from(!rest && valid));
+    if rest {
+        assert!(result.unwrap().is_none());
+    } else if !valid {
+        assert!(result.is_err());
+    } else {
+        assert_eq!(result.unwrap(), (next != u64::MAX).then_some((next, hit)));
+    }
+}
+
+// 「A → 逆B → 休 → D」を周回数や位置で列挙せず、任意の 1 マスを選ぶ。
+#[kani::proof]
+#[kani::unwind(5)]
+fn named_pattern_preserves_rests_until_the_last_cycle() {
+    let (times, index): (u64, u64) = kani::any();
+    kani::assume(times > 0 && times <= u64::MAX / 4);
+    let slots = vec![
+        Cue::Play('A').hit(),
+        Cue::Reverse('B').hit(),
+        Cue::Rest.hit(),
+        Cue::Play('D').hit(),
+    ];
+    let pattern = Pattern { slots, limit: None }.repeat(times).unwrap();
+    let step = pattern.step_at(index, ms(500));
+    if index / 4 >= times {
+        assert!(step.is_none());
+        return;
+    }
+    let step = step.unwrap();
+    assert_eq!(step.advance.0, 500);
+    let expected = match index % 4 {
+        0 => Some(('A', false)),
+        1 => Some(('B', true)),
+        2 => None,
+        _ => Some(('D', false)),
+    };
+    assert_eq!(step.hit.map(|h| (h.key.unwrap(), h.reversed)), expected);
+}
