@@ -17,6 +17,7 @@
 - [波形の入力と音の選び方](https://suzukidaishi.github.io/sequencer/#input)
 - [タイミング、確率、リズムの入れ子](https://suzukidaishi.github.io/sequencer/#sequences)
 - [トラック別の BPM・拍子・拍の分割を比較する](https://suzukidaishi.github.io/sequencer/#track-tempo)
+- [トラックとシーケンスでループを組む](https://suzukidaishi.github.io/sequencer/#track-loops)
 - [フェード、速度、ピッチ、BPM の変更](https://suzukidaishi.github.io/sequencer/#automation)
 - [Tone を包んで加工する](https://suzukidaishi.github.io/sequencer/#wrap)
 - [拍とミリ秒で次の発音を指定する](https://suzukidaishi.github.io/sequencer/#generate)
@@ -79,6 +80,23 @@ let pcm = song.render_bars(4)?;
 4/4 拍子で曲の 4 小節は 8 秒。キックが 4 小節進む間にハイハットは 3 小節進む。曲の BPM を変えてもハイハットは 90 BPM を保つ。テンポの指定行を省くと、ハイハットは 3 分割のまま曲の BPM に追従する。
 
 エンジンが各トラックの拍位置を共通の出力フレームに換算する。拍指定のオートメーションは対象トラックのテンポに従い、秒指定や波形の再生速度は変えない。書き出し範囲は曲の小節で決め、各ステムを同じ長さで取り出す。
+
+## トラックとシーケンスでループを組む
+
+シーケンスでは譜面の一部を繰り返し、トラックでは組み立てた譜面全体を繰り返せるようにする。次の例では、A を 2 回鳴らして B に進み、そのまとまりを 2 周する。演奏順は `A A B | A A B` となる。
+
+```rust
+let a = Grid::parse(4, "x.x.")?;
+let b = Grid::parse(4, "x.xx")?;
+let phrase = a.repeat(2)?.then(b);
+let hats = song.track(hat, phrase)?;
+song.set_track_loop(hats, Loop::Times(2))?;
+```
+
+- 回数は初回を含む。シーケンスを無限に繰り返す場合は `a.loop_forever()`、トラック全体なら `Loop::Forever` を指定する。
+- 単独の文字列や Grid は既定で 1 小節ずつ繰り返す。明示的なトラックの周回数があればそちらを使う。`repeat` や `then` で組んだ列は指定した終端で止まる。
+- シーケンスの反復では譜面だけを戻す。トラックの反復では、そのトラックのオートメーションも最初からたどる。どちらも発音中の余韻や別トラックの進行は維持する。
+- 各ループはトラック自身の BPM と拍子で進む。曲の書き出し範囲は独立しており、無限ループも指定した範囲だけを出力する。
 
 ## 再生中に変えたいこと
 
