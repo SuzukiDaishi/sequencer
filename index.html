@@ -133,6 +133,33 @@ pre.long{max-height:68vh}
 #trackClock .lane-info{text-wrap:balance}
 #trackClock .axis{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted)}
 #trackClock figcaption{border-top:1px solid var(--border);padding-top:10px}
+#channelFigure .row{align-items:end;margin:14px 0}
+#channelFigure label{display:grid;gap:4px;font-size:13px}
+#channelFigure select{max-width:100%;font-size:14px}
+#channelFigure .probe{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0 18px}
+.probe button{font:bold 14px var(--mono);padding:8px;min-width:48px}
+.probe button[aria-pressed=true]{background:var(--accent);color:white;border-color:var(--accent)}
+.channel-view{display:grid;grid-template-columns:1.2fr 1fr;align-items:center;gap:22px}
+#speakerField{position:relative;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,58px);gap:10px;padding:14px;border-radius:10px;background:#f2f6f2}
+#speakerField:before{content:"";position:absolute;inset:15% 18%;border-radius:50%;border:1px dashed #bdcec5}
+#speakerField span{position:relative;display:grid;align-content:center;text-align:center;background:white;border:1px solid #d3e1d8;color:var(--muted);font:14px/1.45 var(--mono);border-radius:7px}
+#speakerField span.sent{background:var(--accent);color:white;border-color:var(--accent)}
+#speakerField .listener{grid-area:2/2;border:0;background:transparent;font:13px/1.5 sans-serif}
+#speakerField .listener b{font-size:18px}
+#speakerField .subwoofer{grid-area:4/1/5/4;display:block;padding:5px}
+#channelFigure figcaption{border-top:1px solid var(--border);margin-top:15px;padding-top:12px}
+#routeResult{font-weight:bold;font-size:18px;color:var(--accent)}
+#routeDetails{margin-top:6px;font-size:14px}
+#channelCounts{font:14px/1.8 var(--mono);color:var(--muted)}
+@media(max-width:670px){
+  .channel-view{grid-template-columns:1fr;gap:12px}
+  #channelFigure .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  #channelFigure select{padding:7px;font-size:13px}
+  #speakerField{gap:6px;padding:9px}
+  #channelFigure .probe{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr))}
+  .probe button{min-width:0}
+  #resetChannels{grid-column:1/-1}
+}
 #loopFigure .row{margin:14px 0 20px;align-items:end}
 #loopFigure label{display:grid;gap:4px;font-size:13px}
 #loopFigure select{padding:6px 10px}
@@ -265,6 +292,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#intro"><span>01</span>1 小節を試す</a>
   <a href="#flow"><span>02</span>発音までの流れ</a>
   <a href="#output" class="sub"><span>→</span>ステムと出力先</a>
+  <a href="#channels" class="sub"><span>→</span>チャンネルと配置</a>
   <a href="#monitor" class="sub"><span>→</span>イベントと再生状態</a>
   <a href="#patterns"><span>03</span>パターンの書き方</a>
   <b>ENGINE DESIGN</b>
@@ -403,7 +431,7 @@ let targets = Tracks::only([bass]).with_input(key, &amp;recorded);
 let stems = song.render_bars_to(4, targets)?;</code></pre></div>
     <p>録音した 4 小節の波形を判定に使い、ベースだけを書き出します。<a href="#ducking">ダッキングの図</a>と<a href="#external-input">ライブ入力の例</a>を確認できます。</p>
   </div>
-  <p class="note">各例は独立した利用イメージです。短い例では prelude の読み込みと曲・音源の準備を省略しています。ここでは 4/4 拍子・モノラル出力を既定とし、<code>?</code> を使える関数内を想定しています。動かせる教材は<a href="#contract-test">発音順の検証</a>と<a href="#example">WAV 出力</a>です。</p>
+  <p class="note">各例は独立した利用イメージです。短い例では prelude の読み込みと曲・音源の準備を省略しています。ここでは 4/4 拍子・<a href="#channels">モノラル出力</a>を既定とし、<code>?</code> を使える関数内を想定しています。動かせる教材は<a href="#contract-test">発音順の検証</a>と<a href="#example">WAV 出力</a>です。</p>
   <div class="row noprint">
     <a class="button primary" href="#core">コアと拡張の境界 ↓</a>
     <a class="button" href="#intro">1 小節を試聴</a>
@@ -483,6 +511,8 @@ let stems = song.render_bars_to(4, targets)?;</code></pre></div>
   <h3 id="output">出力は一括と可変長ブロックの 2 通り</h3>
   <p>どちらも浮動小数点の PCM を渡します。通常は全体をミックスし、必要ならトラックごとに取り出せます。ファイル形式への変換、後段のエフェクトやデバイスへの送信はアプリ側に任せます。</p>
   <div class="api-index">
+    <a href="#channels">モノラル・ステレオ・サラウンド</a>
+    <a href="#channel-buffers">チャンネル別のバッファ配置</a>
     <a href="#track-outputs">ミックスとトラック別出力</a>
     <a href="#stem-io">ブロックとループ全体の入出力</a>
     <a href="#plugin-output">VST 音源の出力バス</a>
@@ -496,7 +526,143 @@ let stems = song.render_bars_to(4, targets)?;</code></pre></div>
     <div><h4>一括で取得</h4><p><code>song.render_bars(1)?</code> でアプリが所有する <code>Vec&lt;f32&gt;</code> を受け取ります。48 kHz、120 BPM、4/4 の 1 小節なら、モノラルで 96,000 個です。</p></div>
     <div><h4>必要な長さだけ生成</h4><p><code>engine.render(out)</code> が、今回渡された <code>&amp;mut [f32]</code> を先頭から埋めます。長さは毎回変えられます。出力後もバッファはアプリが所有します。</p></div>
   </div>
-  <p>1 フレームは同じ時刻の全チャンネルをまとめた単位です。複数フレームをひとまとまりで渡す単位をブロックと呼びます。以下は既定のモノラル出力です。入力がステレオでも、出力のチャンネル数は別に決めます。</p>
+  <p>1 フレームは同じ時刻の全チャンネルをまとめた単位です。複数フレームをひとまとまりで渡す単位をブロックと呼びます。指定を省いたときの出力はモノラルです。入力と出力のチャンネル配置は個別に決められます。</p>
+  <h3 id="channels">モノラルからサラウンドまで、同じ譜面を使う</h3>
+  <p>キックをモノラルで用意し、ステレオの環境音と一緒に鳴らす場合は、曲の出力を 1 行で指定します。<code>set_output_layout</code> を省くと従来どおりモノラルです。<code>Tone</code> と <code>Sequence</code> の実装はそのまま使えます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · モノラルとステレオを 1 小節に重ねる</span><button data-copy="stereoCode">コピー</button></div>
+<pre><code id="stereoCode">let kick = Sample::mono(kick_pcm, 48_000)?;
+let room = Sample::interleaved(room_pcm, 48_000, Layout::Stereo)?;
+
+let mut song = Sequencer::new(48_000, 120.0)?;
+song.set_output_layout(Layout::Stereo)?;
+song.track(kick, "x... x... x... x...")?;
+song.track(room, "x... .... .... ....")?;
+
+let lr: Vec&lt;f32&gt; = song.render_bars(1)?;
+assert_eq!(lr.len(), 96_000 * 2); // L0, R0, L1, R1, ...</code></pre></div>
+  <p><strong>チャンネル数は同時刻の値の個数、レイアウトはその順序と役割です。</strong> 同じ 6 チャンネルでも、側方のスピーカーと後方のスピーカーでは送り先が変わります。次の順序はこのライブラリ内で使う案です。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>配置</th><th>1 フレーム内の順序</th><th>Rust の指定</th></tr></thead>
+    <tbody>
+      <tr><td>モノラル</td><td>M</td><td><code>Layout::Mono</code></td></tr>
+      <tr><td>ステレオ</td><td>L, R</td><td><code>Layout::Stereo</code></td></tr>
+      <tr><td>5.1ch 側方</td><td>L, R, C, LFE, SL, SR</td><td><code>Layout::Surround51Side</code></td></tr>
+      <tr><td>5.1ch 後方</td><td>L, R, C, LFE, BL, BR</td><td><code>Layout::Surround51Back</code></td></tr>
+      <tr><td>7.1ch</td><td>L, R, C, LFE, BL, BR, SL, SR</td><td><code>Layout::Surround71</code></td></tr>
+      <tr><td>独立した N 本</td><td>0 から N−1 まで。例は 4 本のマイク。</td><td><code>Layout::discrete(4)?</code></td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">L / R は前方の左右、C は中央、SL / SR は側方、BL / BR は後方です。LFE は低域効果音用の独立した 1 チャンネルです。図では別枠で示します。スピーカーへの低域の振り分けは再生機器に任せます。</p>
+
+  <h4 id="channel-routing">一つのチャンネルをどこへ送るか</h4>
+  <p>ステムの 1 チャンネルだけに 1.0 を入れ、ほかを 0 にしたときの出力を示します。初期値は 5.1ch の中央をステレオに送る例です。入力の C を LFE に替えると、左右への加算がなくなります。</p>
+  <figure class="sheet" id="channelFigure">
+    <div class="fig">CHANNEL ROUTING &nbsp; / &nbsp; 1 フレームの信号</div>
+    <div class="row">
+      <label>ステムの配置<select id="stemLayout">
+        <option value="Mono">モノラル</option><option value="Stereo">ステレオ</option>
+        <option value="Surround51Side" selected>5.1ch 側方</option><option value="Surround51Back">5.1ch 後方</option><option value="Surround71">7.1ch</option>
+      </select></label>
+      <label>メインの配置<select id="mainLayout">
+        <option value="Mono">モノラル</option><option value="Stereo" selected>ステレオ</option>
+        <option value="Surround51Side">5.1ch 側方</option><option value="Surround51Back">5.1ch 後方</option><option value="Surround71">7.1ch</option>
+      </select></label>
+      <button type="button" id="resetChannels">初期値に戻す</button>
+    </div>
+    <div class="note" id="probeLabel">1.0 を入れるチャンネル</div>
+    <div id="probeChannels" class="probe" role="group" aria-labelledby="probeLabel"></div>
+    <div class="channel-view">
+      <div id="speakerField" aria-hidden="true"></div>
+      <div aria-live="polite" aria-atomic="true">
+        <p id="routeResult"></p>
+        <p id="routeDetails"></p>
+        <p id="channelCounts"></p>
+      </div>
+    </div>
+    <figcaption>図の上が前方です。数値はマスター 1.0 のときの振幅倍率です。選択は下の Rust 案にも反映されます。第 1 章の試聴と第 8 章の WAV 教材はモノラルのままです。</figcaption>
+  </figure>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 元のステムを保ってメインに送る</span><button data-copy="routeCode">コピー</button></div>
+<pre><code id="routeCode"></code></pre></div>
+  <p>図のボタンは経路の確認用です。コード例では <code>pcm</code> に入った全チャンネルを処理します。入力を 1 本ずつ選ぶと、変換行列の該当する列を確認できます。</p>
+  <ul>
+    <li><strong>標準の割り当て。</strong> 同じ役割のチャンネルはそのまま送ります。モノラルはステレオの左右へ等倍、サラウンドなら C へ等倍で送ります。ステレオからモノラルへは左右を半分ずつ足します。使わない出力は 0 にして、LFE や後方音を自動生成しません。</li>
+    <li><strong>明示する変換。</strong> サラウンドの役割が出力先にない場合は、行列の指定を求めます。図の例では 5.1ch からステレオへ C と同じ側のサラウンドをそれぞれ約 0.707 倍で足し、LFE は除外します。7.1ch なら同じ側の後方と側方をそれぞれ 0.5 倍で足します。モノラルへはその左右の平均を取ります。</li>
+    <li><strong>配置を変える場合。</strong> 7.1ch から 5.1ch の例では同じ側の側方と後方を各 0.707 倍でまとめます。5.1ch の側方と後方の交換も左右を保つ行列で明示します。これらの係数は試聴用の提案です。重ねると ±1 を越えるので、最終音量は別途調整します。</li>
+    <li><strong>独立した N 本。</strong> 同じ本数の独立チャンネル同士は番号で対応します。本数が変わる場合やスピーカー配置との間は、必ず行列を指定します。行数は出力数、列数は入力数で、係数は有限値に限ります。</li>
+  </ul>
+  <h4>どの段階で配置を決めるか</h4>
+  <ol class="flow">
+    <li><b>素材</b>PCM のレート、役割と並びを登録。全チャンネルで読み取り位置を共有。</li>
+    <li><b>トラック</b>各音をトラックの配置に合わせて加算。音量とダッキングを適用。</li>
+    <li><b>ステム</b>そのトラックの配置で取り出す。外部入力も同じ扱い。</li>
+    <li><b>メイン</b>参加ステムを出力配置に変換し、チャンネルごとに加算してマスターを掛ける。</li>
+  </ol>
+  <p>トラックの配置は既定で曲の出力と同じです。素材の配置を保つ場合は <code>set_track_layout</code> で指定します。<code>set_main_matrix</code> が作用するのは最後の変換だけです。1 トラック内で素材ごとに特殊な変換が必要なら、登録前に <code>sample.remix(layout, matrix)?</code> で変換しておきます。</p>
+  <p>準備時に配置、変換、必要な作業領域を確定します。配置が合わないときはトラック ID と変換前後の配置をエラーに含めます。独自の Tone が再生中に変換できない素材を選んだら、そのボイスだけを見送り、原因と件数を通知します。ホストの配置変更は停止中に再準備します。<a href="#main-routing">メインから外したトラック</a>はメイン用の行列なしで監視やキー入力に使えます。</p>
+
+  <h4 id="channel-buffers">可変長ブロックでチャンネル数が異なるとき</h4>
+  <p>例えばマイク 1 本をキーにし、ステレオのベースをダッキングして 5.1ch に送ります。128 フレームなら各バッファは 128、256、768 個の <code>f32</code> です。トラックごとに BPM やループ長が違っても、処理する期間は全出力で一致します。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 1 回の呼び出しで入力とステム、メインを扱う</span><button data-copy="channelBlockCode">コピー</button></div>
+<pre><code id="channelBlockCode">song.set_output_layout(Layout::Surround51Side)?;
+let key = song.input_track("mic")?;
+song.set_track_layout(key, Layout::Mono)?;
+song.set_main_output(key, false)?;
+let bass = song.track(bass_tone, bass_pattern)?;
+song.set_track_layout(bass, Layout::Stereo)?;
+song.duck(bass, key, Duck::default())?;
+
+// 準備と再生開始の後。n は今回のフレーム数
+let mut io = BlockIo::new([(bass, stereo_out)]) // 2 * n
+    .with_input(key, mic_in)                   // 1 * n
+    .with_mix(surround_out);                   // 6 * n
+engine.render_to(&amp;mut io)?;</code></pre></div>
+  <p>一括の <code>Vec&lt;f32&gt;</code> と上のスライスはインターリーブです。チャンネル数を K とすると、時刻 f のチャンネル c は <code>pcm[f * K + c]</code> です。各バッファの長さが K で割り切れ、割った後のフレーム数が一致することを出力前に検査します。単一のモノラル出力には従来の <code>engine.render(out)</code>、多チャンネルのメインだけなら <code>BlockIo::mix(out)</code> と <code>render_to</code> を使う案です。</p>
+  <p>配置は <code>engine.output_layout()</code>、各ステムは <code>engine.track_layout(id)?</code> で照会できます。外部入力はその入力トラックと同じレートと配置で渡します。プレーナー形式ではチャンネルごとに長さ n の配列を使います。変換はホスト側の確保済み領域で行います。</p>
+  <p>発音通知、ループ境界、オートメーションの位置はすべてフレーム単位です。たとえば 5.1ch の位置 20 は配列の 120 番目（0 始まり）からです。時計、乱数、フェード、ボイスの残数をチャンネルごとに進めると、6 倍速になったり通知が重複したりします。</p>
+
+  <details id="channel-example">
+    <summary>Rust で実際に 5.1ch の 2 フレームをステレオに変換する</summary>
+    <p>下の例は標準ライブラリだけで動きます。<code>channels.rs</code> として保存し、<code>rustc --edition=2021 channels.rs</code>、<code>./channels</code> の順に実行します。1 フレーム目は中央だけ、2 フレーム目は右側方と LFE に信号を入れます。振幅は有限で、計算結果が f32 に収まる例です。</p>
+    <div class="snippet"><div class="codehead"><span>channels.rs · 行列とフレーム数の検証</span><button data-copy="channelMath">コピー</button></div>
+<pre><code id="channelMath">use std::f32::consts::FRAC_1_SQRT_2 as S;
+
+fn convert&lt;const I: usize, const O: usize&gt;(
+    input: &amp;[f32], output: &amp;mut [f32], rows: &amp;[[f32; I]; O],
+) -&gt; Result&lt;(), &amp;'static str&gt; {
+    if I == 0 || O == 0 || input.len() % I != 0 || output.len() % O != 0
+        || input.len() / I != output.len() / O
+    {
+        return Err("invalid frame count");
+    }
+    if rows.iter().flatten().any(|k| !k.is_finite()) {
+        return Err("invalid matrix");
+    }
+    for (src, dst) in input.chunks_exact(I).zip(output.chunks_exact_mut(O)) {
+        for (y, row) in dst.iter_mut().zip(rows) {
+            *y = src.iter().zip(row).map(|(x, k)| x * k).sum();
+        }
+    }
+    Ok(())
+}
+
+fn main() -&gt; Result&lt;(), &amp;'static str&gt; {
+    // L    R    C    LFE  SL   SR
+    let pcm = [
+        0.0, 0.0, 1.0, 0.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0, 0.0, 1.0,
+    ];
+    let rows = [
+        [1.0, 0.0, S, 0.0, S, 0.0],
+        [0.0, 1.0, S, 0.0, 0.0, S],
+    ];
+    let mut lr = [0.0; 4];
+    convert(&amp;pcm, &amp;mut lr, &amp;rows)?;
+    assert_eq!(lr, [S, S, 0.0, S]);
+    println!("{lr:?}");
+    Ok(())
+}</code></pre></div>
+  </details>
+
   <h4 id="track-outputs">ミックスとトラック別出力を選ぶ</h4>
   <p>一括かブロックかは「どれだけ取り出すか」、ミックスかトラック別かは「どの音を取り出すか」の指定です。トラックごとに曲を最初から再生し直すと、ランダムな演奏や外部入力が揃わない場合があります。<strong>同じ時間範囲を一度だけ生成し、混ぜる前に分けます。</strong></p>
   <div class="tbl"><table>
@@ -522,16 +688,16 @@ let mut io = BlockIo::new([
 engine.render_to(&amp;mut io)?;</code></pre></div>
   <p>短い書き方の <code>render_bars</code> と <code>render</code> は既定のミックス出力です。トラック別では、トラック音量、オートメーション、設定した場合は<a href="#ducking">ダッキング</a>まで反映し、<a href="#mix">マスターを掛ける前</a>の信号を取り出します。コンプやフィルターは受け取った側で自由に掛けます。</p>
   <ul>
-    <li>各トラックの出力は同じレート、同じ開始時刻、同じ長さで揃えます。発音のない期間も余韻があれば継続し、音がなければゼロを埋めます。</li>
-    <li>出力先を選んでも曲の進み方は変えません。無効な ID、重複、長さの不一致は書き込みや時計の更新前に検査します。ミックスとステムを同時に取る場合は、出力指定に一括なら <code>.with_mix()</code>、ブロックなら <code>.with_mix(mix_out)</code> を追加します。既定のミックスには、ステムとして選ばなかったトラックも入ります。<a href="#main-routing">メイン出力への参加</a>は別に設定します。</li>
-    <li>一つのトラックの左右チャンネルと、別々の二つのトラックは区別します。ステレオ対応時も、全チャンネルを生成してから再生位置を進めます。</li>
+    <li>各トラックの出力は同じレート、同じ開始時刻、同じフレーム数で揃えます。要素数は各ステムのチャンネル数に応じて変わります。発音のない期間も余韻があれば継続し、音がなければゼロを埋めます。</li>
+    <li>出力先を選んでも曲の進み方は変えません。無効な ID、重複、フレーム数の不一致は書き込みや時計の更新前に検査します。ミックスとステムを同時に取る場合は、出力指定に一括なら <code>.with_mix()</code>、ブロックなら <code>.with_mix(mix_out)</code> を追加します。既定のミックスには、ステムとして選ばなかったトラックも入ります。<a href="#main-routing">メイン出力への参加</a>は別に設定します。</li>
+    <li>一つのステレオトラックと、独立した二つのモノラルトラックは区別します。同じフレームの全チャンネルを生成してから再生位置を 1 回だけ進めます。</li>
   </ul>
   <h4 id="stem-io">トラック別の入出力を、1 ブロックでもループ全体でも扱う</h4>
   <p>ここでは各トラックを個別に取り出した音を便宜上「ステム」と呼びます。複数のトラックをまとめたグループの書き出しは将来の拡張です。トラックに PCM を渡したいときは、通常の音源トラックに加えて任意の入力トラックを登録します。</p>
   <div class="tbl"><table>
     <thead><tr><th>単位</th><th>入力</th><th>出力</th></tr></thead>
     <tbody>
-      <tr><td>可変長ブロック</td><td>ID ごとに今回分の読み取り専用スライスを渡す。</td><td>同じ長さの書き込み先に各トラックを出力。終了位置から次回を継続。</td></tr>
+      <tr><td>可変長ブロック</td><td>ID ごとに今回分の読み取り専用スライスを渡す。</td><td>同じフレーム数の書き込み先に各トラックを出力。終了位置から次回を継続。</td></tr>
       <tr><td>ループ全体</td><td>指定したループ 1 周の PCM を ID ごとに渡す。</td><td>1 周分の同じ範囲を各トラックの Vec として返す。必要なら保存や再入力が可能。</td></tr>
     </tbody>
   </table></div>
@@ -551,7 +717,7 @@ let mut io = BlockIo::new([
 ]).with_input(backing, input);
 engine.render_to(&amp;mut io)?;</code></pre></div>
   <p>入力は出力レートに合わせた PCM を借ります。入力トラックでは受け取った PCM にトラック音量などを適用し、通常の Tone はそのまま生成します。<a href="#external-input">外部入力をサイドチェーンのキーとして使う</a>こともできます。未接続の入力は無音、指定済みの長さや配置の不一致はエラーとします。リアルタイム中の自動リサンプリングや、同じブロック内で出力を自分の入力に戻す配線は対象外です。</p>
-  <p>長さはループの開始を含み終端を含まない 1 周分です。4/4・120 BPM・48 kHz の 4 小節なら 8 秒、各トラック 384,000 フレームです。途中でテンポが変わる場合は曲のテンポ設定から出力長を先に求めます。曲頭以外の範囲は <code>song.render_loop_to(range, targets)?</code> で指定する案です。曲頭から同じ状態を再現して範囲の手前を読み飛ばす場合、手前の入力も必要です。ライブ入力だけで事後の再現はできないため、再利用するときは入力も録音します。</p>
+  <p>長さはループの開始を含み終端を含まない 1 周分です。4/4・120 BPM・48 kHz の 4 小節なら 8 秒、各トラック 384,000 フレームです。ステレオのステムは 768,000 要素、5.1ch なら 2,304,000 要素になります。途中でテンポが変わる場合は曲のテンポ設定から出力長を先に求めます。曲頭以外の範囲は <code>song.render_loop_to(range, targets)?</code> で指定する案です。曲頭から同じ状態を再現して範囲の手前を読み飛ばす場合、手前の入力も必要です。ライブ入力だけで事後の再現はできないため、再利用するときは入力も録音します。</p>
   <p><a href="#track-tempo">トラックごとに BPM や拍子が異なる場合</a>も、<code>render_bars</code> と <code>render_bars_to</code> は曲の小節数で範囲を決めます。すべてのステムを同じフレーム数で返し、途中の小節を自動で伸縮したり、全トラックの小節頭が揃うまで書き出しを延ばしたりしません。</p>
   <p><a href="#track-loops">有限ループ</a>が先に終わったトラックは、予約済みの発音と余韻が終わった後を無音で埋めます。無限ループのトラックも、指定した出力区間で書き出しを終了します。</p>
   <p>一括出力の既定ではループ末尾の余韻を切ります。連続演奏では音源の状態を保ったまま次の周に進みます。前の周から音が残る演奏を切り出す場合は、必要な周数を再生してから対象の 1 周を記録します。</p>
@@ -564,7 +730,7 @@ engine.render_to(&amp;mut io)?;</code></pre></div>
       <tr><td>個別</td><td>キックを出力 1、スネアを出力 2 へ送る。DAW のキック側だけにコンプを掛けられる。</td></tr>
     </tbody>
   </table></div>
-  <p>バスの名称や数、使えるチャンネル配置の交渉はプラグイン側で扱います。個別出力に送った音を同時にメインへ重複して送らない設定を既定とします。バスは DAW との接続先で、曲を組む利用者が管理する必要はありません。ホストが個別出力を有効にしていない場合の割り当ては再生前に確定します。</p>
+  <p>バスの名称や数、使えるチャンネル配置の交渉はプラグイン側で扱います。各バスのスピーカー配置を確認して、対応するチャンネルごとにステムを転送します。例えば 5.1ch のメインとステレオの個別出力は 2 バス、計 8 チャンネルです。個別出力に送った音を同時にメインへ重複して送らない設定を既定とします。バスは DAW との接続先で、曲を組む利用者が管理する必要はありません。ホストが個別出力を有効にしていない場合の割り当ては再生前に確定します。</p>
   <h4 id="main-routing">検出専用の入力や個別出力をメインから外す</h4>
   <p>たとえば声の大きさに合わせてベースを下げ、マイクの音は出力したくない場合は、準備前に <code>song.set_main_output(key, false)?</code> と指定する案です。メインへの加算だけを止めます。マイクのステムを記録でき、ベースのダッキングも効きます。トラック音量を 0 にすると検出信号まで消えるので、この用途には使いません。</p>
   <div class="tbl"><table>
@@ -624,7 +790,7 @@ if state.active_voices() &gt; 0 {
   <div class="snippet"><div class="codehead"><span>Rust 案 · 要求が作業領域より長ければ分けて処理</span><button data-copy="blockCode">コピー</button></div>
 <pre><code id="blockCode">let mut scratch = vec![0.0_f32; 512]; // 初期化時に一度だけ確保
 
-// ホストから今回分の出力先を受け取る
+// モノラルの例。ホストから今回分の出力先を受け取る
 audio_output.on_buffer(move |out: &amp;mut [f32]| {
     for part in out.chunks_mut(scratch.len()) {
         let block = &amp;mut scratch[..part.len()];
@@ -651,6 +817,36 @@ process(_inputs, outputs) {
     return true;
 }</code></pre></div>
   <p>実際の <code>out.length</code> と AudioContext のレートを使います。<code>render_mono</code> は Rust の出力バッファを確保済みの Wasm メモリに置くためのアプリ側の関数です。再生中のメモリ拡張や Vec の再確保でビューが無効にならないよう、準備時に容量を確定します。複数出力では、同じ時刻に生成した各トラックを対応する出力ポートにコピーします。</p>
+  <details>
+    <summary>AudioWorklet でステレオやサラウンドを返す場合</summary>
+    <p>1 出力ポートの中に K チャンネルを置きます。ステレオならノード作成時の <code>outputChannelCount: [2]</code> で 1 ポートに 2 本です。<code>[1, 1]</code> は別々のモノラルポートです。接続時に合意した配置を使い、順序が違えば <code>order[出力番号]</code> に対応する Wasm 側の番号を設定します。</p>
+    <div class="snippet"><div class="codehead"><span>JavaScript 案 · インターリーブからチャンネルごとに転送</span><button data-copy="workletChannels">コピー</button></div>
+<pre><code id="workletChannels">// order は準備時に検証済みの並べ替え。例は L, R なら [0, 1]。
+process(_inputs, outputs) {
+    const planes = outputs[0];
+    if (!planes || planes.length === 0) return true;
+    const k = this.order.length;
+    const frames = planes[0].length;
+    if (planes.length !== k || this.pcm.length &lt; k) {
+        for (let c = 0; c &lt; planes.length; c++) planes[c].fill(0);
+        return true; // 再準備まで無音。時計は進めない
+    }
+    const capacity = Math.floor(this.pcm.length / k);
+    for (let offset = 0; offset &lt; frames;) {
+        const n = Math.min(capacity, frames - offset);
+        this.wasm.render_interleaved(n); // 全チャンネルを一度に生成
+        for (let c = 0; c &lt; k; c++) {
+            const src = this.order[c];
+            for (let i = 0; i &lt; n; i++) {
+                planes[c][offset + i] = this.pcm[i * k + src];
+            }
+        }
+        offset += n;
+    }
+    return true;
+}</code></pre></div>
+    <p>Web Audio の出力ポート内では各配列が同じフレーム数です。<code>render_interleaved</code> はアプリ側の橋渡し関数で、引数はフレーム数です。機器が受け取れる本数と順序を事前に確認し、独立した信号を保つ接続では <code>channelInterpretation: "discrete"</code> を検討します。サラウンドを出せない機器には、確認した行列でステレオに変換するか、準備時にエラーを返します。</p>
+  </details>
   <p class="note">ここまでの入出力は設計例です。VST や AudioWorklet への接続機能は未実装です。</p>
 </section>
 <section id="patterns">
@@ -724,7 +920,7 @@ let hat: Vec&lt;usize&gt; = (0..16).step_by(2).collect();</code></pre></div>
     <figcaption>境界は 10 ms 刻み、最短区間は 50 ms です。この図は区間の計算だけを試すもので、先頭の試聴と Rust サンプルには影響しません。</figcaption>
   </figure>
   <p>初期状態で B は 14,400 から 57,599 まで、長さは 43,200 フレーム（0.9 秒）です。B を逆再生する場合は 57,599 から読みます。57,600 は C の最初のフレームです。</p>
-  <div class="snippet"><div class="codehead"><span>Rust · 共有データと切り出し範囲の案</span></div>
+  <div class="snippet"><div class="codehead"><span>Rust · モノラルでの共有データと切り出し範囲の案</span></div>
 <pre><code>use std::ops::Range;
 use std::sync::Arc;
 
@@ -745,7 +941,7 @@ fn clip(pcm: &amp;Arc&lt;[f32]&gt;, rate: u32, r: Range&lt;usize&gt;) -&gt; Opti
   <p>単音の自動検出、自然なループ位置の探索、基準音程の推定、<a href="#bpm-estimation">BPM と拍位置の推定</a>は<a href="#dsp">第 10 章の独立した解析機能</a>として設計します。</p>
   <ol>
     <li><strong>WAV の解釈。</strong> チャンネル数、レート、整数か浮動小数点かを確認します。符号付き 16 ビットなら <code>sample as f32 / 32768.0</code> で正規化できます。圧縮形式など未対応の入力は形式を示して返します。</li>
-    <li><strong>チャンネルの扱い。</strong> ステレオの交互配置なら、フレーム <code>i</code> の左右は配列の <code>2*i</code> と <code>2*i+1</code>。逆再生は左右を一組で行います。モノラル化する場合は左右の平均を取るなど、変換方針を明示します。</li>
+    <li><strong>チャンネルの扱い。</strong> K チャンネルのインターリーブなら、区間 <code>a..b</code> は要素 <code>a*K..b*K</code> に対応します。逆再生はフレームを一組にして順序を反転し、組の中のチャンネル順を保ちます。積は範囲を検査してから添字に変換します。</li>
     <li><strong>切断位置の選択。</strong> 手動指定、等分割、ランダム、音の立ち上がり検出が候補です。ランダムでは最短長を確保し、位置を昇順に保存します。素材の識別子とレートも記録すれば、後から同じ位置で再生できます。</li>
     <li><strong>境界のノイズ。</strong> 波形が大きく跳ぶ境界はクリック音の原因になります。ゼロに近い位置へ寄せる方法は時刻がずれます。短いフェードは位置を保てますが、打音の立ち上がりを弱めるため長さを比較します。</li>
   </ol>
@@ -864,7 +1060,7 @@ assert_eq!(offset(23_808, 256, 24_064), None); // 次のブロックへ</code></
 
 assert_eq!(read_mono(&amp;[0.0, 1.0], 0.25), Some(0.25));
 assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre></div>
-  <p>この例は区間末尾で最後の値を保持します。高速再生では高い周波数が折り返して雑音になるため、音質を重視する場合は帯域制限付きリサンプリングを検討します。途中で速度を変更するときは現在の位置を保ち、次の増分から変えます。</p>
+  <p>この例は区間末尾で最後の値を保持します。多チャンネルでは同じ時刻・同じ補間係数を使い、各チャンネル内で前後のフレームを読みます。交互配置の隣の要素は別のチャンネルなので、次の時刻へはチャンネル数だけ進みます。高速再生では高い周波数が折り返して雑音になるため、音質を重視する場合は帯域制限付きリサンプリングを検討します。途中で速度を変更するときは現在の位置を保ち、次の増分から変えます。</p>
   <p>半音数 <code>n</code> に対する周波数比は <code>2^(n/12)</code> です。この比を読む速さに掛けると長さも変わります。長さと音程を独立に指定するには、時間伸縮やピッチシフト用の処理が必要です。打音の立ち上がり、処理の遅延、CPU 負荷を音源ごとに評価します。</p>
   <h3>二つの逆再生を組み合わせる</h3>
   <p>4 ステップの譜面 <code>A . B C</code> を考えます。A の素材が <code>[1, 2, 3]</code> なら、A の波形を反転した場合だけ <code>[3, 2, 1]</code> と読みます。下の表では反転した波形を「逆」と記します。</p>
@@ -924,7 +1120,7 @@ assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre><
       <li><strong>準備時。</strong> 参照する ID と範囲を検査し、使用するパラメーター、ボイス、監視対象、ダッキングに必要な領域だけを用意します。</li>
       <li><strong>出力フレームの開始。</strong> 時刻が来た変更を適用し、共有される値を 1 回だけ計算します。発音予定の Tone を呼びます。発音数が増えても平滑化の進み方は変えません。</li>
       <li><strong>トラックの生成。</strong> 各トラックの音源はボイスの和か外部 PCM のどちらかです。全トラックの通常のゲインまで計算し、必要ならキーの音量から対象の減衰量を決めます。</li>
-      <li><strong>出力。</strong> 各トラックをステムとして取り出し、メインに送る分の合計にマスターのゲインを掛けます。監視と通知を更新して時計を 1 フレーム進めます。状態を保ったまま反復し、一括出力もこの処理を使います。</li>
+      <li><strong>出力。</strong> 各トラックをステムとして取り出し、メインに送る分を出力配置に変換して足し、マスターのゲインを掛けます。監視と通知を更新して時計を 1 フレーム進めます。状態を保ったまま反復し、一括出力もこの処理を使います。</li>
     </ol>
     <p>これは結果を定義する順序です。一定の値が続く区間はまとめて計算できます。可変長バッファを扱うのはエンジンとその接続先に限ります。</p>
   </details>
@@ -964,7 +1160,7 @@ let pcm = song.render_bars(1)?;</code></pre></div>
   <h4>サイドチェーンの音量を変えるとき</h4>
   <p>たとえばキックの聴こえ方はそのままに、弱いキックでもベースが下がるようにします。<code>key_gain</code> は判定用に読む振幅だけに掛けます。<code>depth_db</code> は反応したときにベースを何 dB 下げるかです。両者は<a href="#ducking">ダッキングを設定した場合</a>だけ使います。</p>
   <div class="callout"><strong>音の流れを追う例</strong><br>トラックのゲインを掛けた後のキックが 0.2 なら、検出ゲインを 2 にすると判定値は 0.4。しきい値 0.25 を超えます。キック自体は 0.2 のままです。ベース側は指定した時間をかけて音量が下がり、その結果がステムにもミックスにも入ります。</div>
-  <p>出力の関係は <code>mix = master × sum(メインに送るステム)</code> です。既定では全トラックが参加します。各フレームの値をそのまま足し、暗黙の正規化やクリッピングは行いません。合計が ±1 を越えることがあるため、整数 WAV などへ変換するときはアプリでレベルを調整します。<a href="#dynamic-mix">将来の動的ミックス</a>を使う場合もこの関係を保ちます。</p>
+  <p>出力の関係は <code>mix = master × sum(メインの配置へ変換した参加ステム)</code> です。既定では全トラックが参加します。各フレームで<a href="#channels">出力チャンネルごと</a>に足し、暗黙の正規化やクリッピングは行いません。合計が ±1 を越えることがあるため、整数 WAV などへ変換するときはアプリでレベルを調整します。<a href="#dynamic-mix">将来の動的ミックス</a>を使う場合もこの関係を保ちます。</p>
   <h3>音の選び方と発音時刻を分ける理由</h3>
   <p>たとえば、スネアを「毎回違う音にする」と「毎回違う時刻に鳴らす」は独立した操作です。両方を一つの専用型にまとめてしまうと、音の選び方と時刻の組み合わせごとに型が増えます。</p>
   <div class="snippet"><div class="codehead"><span>Rust 案 · 同じスネアで片方ずつ差し替える</span><button data-copy="api1">コピー</button></div>
@@ -988,20 +1184,25 @@ song.track(random_tone, random_grid)?;     // 両方をランダムに</code></p
   <p><strong>Tone は「1 回呼べるもの」、Voice は「今鳴っている一つの音」です。</strong> 同じ Tone を連打すれば複数の Voice が重なります。イベントだけを出す Tone なら、Voice は一つも増えません。</p>
 
   <h3 id="input">7.1　どのデコーダーからでも波形を渡せる</h3>
-  <p>共通の入力は <code>Vec&lt;f32&gt;</code> とレートです。複数チャンネルのときだけ、値がどのように並んでいるかを指定します。インターリーブは左右が交互に並ぶ形式、プレーナーは左右が別々の配列に入る形式です。</p>
+  <p>共通の入力は <code>Vec&lt;f32&gt;</code> とレートです。複数チャンネルは<a href="#channels">配置</a>を渡します。インターリーブは時刻ごとに全チャンネルを順番に並べる形式、プレーナーはチャンネルごとに別々の配列を持つ形式です。</p>
   <div class="snippet"><div class="codehead"><span>Rust 案 · 同じ素材を異なる入り口から渡す</span><button data-copy="api2">コピー</button></div>
 <pre><code id="api2">// 1 チャンネル。レートは素材そのものの値
 let kick = Sample::mono(mono_pcm, 44_100)?;
 
-// L0, R0, L1, R1, ... の順。末尾の 2 はチャンネル数
-let kit = Sample::interleaved(stereo_pcm, 48_000, 2)?;
+// L0, R0, L1, R1, ... の順
+let kit = Sample::interleaved(stereo_pcm, 48_000, Layout::Stereo)?;
 
 // 左右が別々の配列なら、並べ替えをライブラリに任せる
-let room = Sample::planar(vec![left, right], 48_000)?;
+let room = Sample::planar(vec![left, right], 48_000, Layout::Stereo)?;
+
+// 6 本の配列は同じフレーム数。側方の 5.1ch と明示する
+let scene = Sample::planar(
+    vec![l, r, c, lfe, sl, sr], 48_000, Layout::Surround51Side,
+)?;
 
 // wav 機能を選んだ場合のみ。戻り値は同じ Sample
 let hat = Sample::from_wav("hat.wav")?;</code></pre></div>
-  <p>音量の目安は −1.0 から 1.0。無音は 0.0 です。チャンネル数が 1 か 2 であることを確認してから配列の長さを調べます。レート 0、空の素材、非有限値、チャンネル数で割り切れない配列、長さの違う左右は生成時にエラーにします。</p>
+  <p>音量の目安は −1.0 から 1.0。無音は 0.0 です。チャンネル数は 1 以上で、配置と一致する必要があります。レート 0、空の素材、非有限値、チャンネル数で割り切れない配列、プレーナーの本数違いや各配列の長さの不一致は生成時にエラーにします。独立した N 本も準備時に必要な容量と出力先の制限を確認します。</p>
   <p>モノラル出力にステレオ素材を使うときは、左右を半分ずつ足す案です。左右が逆相なら相殺されるので、片側だけ使いたいときは入力前に選びます。出力と素材のレートが違えば読み取り増分で合わせます。高速再生やレートを下げるときの折り返し雑音は、別途フィルターを含めて評価します。</p>
   <p>配列は所有権を渡し、再利用は <code>Sample::clone</code> で読み取り専用のデータを共有します。区間はフレーム単位で指定します。WAV の読み込み、自動分割、音声デバイスへの接続は、いずれも素材を鳴らす前提条件にしません。</p>
   <div class="snippet"><div class="codehead"><span>Rust 案 · 2 秒・48 kHz の録音を、コピーせずに切り出す</span><button data-copy="api3">コピー</button></div>
@@ -1038,8 +1239,14 @@ let pcm = reader.samples::&lt;i16&gt;()
     .collect::&lt;Result&lt;Vec&lt;_&gt;, _&gt;&gt;()?;
 
 // ここから先だけが今回のライブラリの API 案
-let kick = Sample::interleaved(pcm, spec.sample_rate, spec.channels)?;</code></pre></div>
+let layout = match spec.channels {
+    1 =&gt; Layout::Mono,
+    2 =&gt; Layout::Stereo,
+    _ =&gt; return Err("チャンネル配置を指定してください".into()),
+};
+let kick = Sample::interleaved(pcm, spec.sample_rate, layout)?;</code></pre></div>
   <p class="note">Hound の例はエラーを <code>Box&lt;dyn std::error::Error&gt;</code> で返す関数内の想定です。どちらのデコーダーも公開 API の必須型にはしません。</p>
+  <p>この例は通常のモノラルとステレオ用です。サラウンド WAV では、利用できる場合は WAVEFORMATEXTENSIBLE のチャンネルマスクからスピーカーと順序を読み、<a href="#channels">内部の順序</a>に並べ直します。6 本という情報だけで 5.1ch の配置を決めることはできません。マスクの欠落・不一致や、デコーダーが役割を返さない場合は明示指定を求めるか、独立した N 本として保持します。書き出し時もマスクと実データの順序を一致させます。</p>
 
   <h3 id="tones">7.2　発音するたびに音を選ぶ</h3>
   <p>1 回の合図で 1 回選びます。休みや確率判定で見送った位置では、選択の順番を進めません。以下の配列の各要素は、事前に用意した音です。</p>
@@ -1254,7 +1461,7 @@ control.ramp_tempo(140.0, ms(2_000))?;</code></pre></div>
   </div>
 
   <h4 id="wrap">A　包んだ音だけを加工する</h4>
-  <p><code>ToneExt</code> はすべての Tone に共通の加工を追加します。単音、ランダムに選ぶ音、クロージャで作った音も同じ書き方です。<code>layer</code> は一つの合図を左右の子に順番に渡し、同じ時刻に両方を鳴らします。</p>
+  <p><code>ToneExt</code> はすべての Tone に共通の加工を追加します。単音、ランダムに選ぶ音、クロージャで作った音も同じ書き方です。<code>layer</code> は一つの合図を二つの子に順番に渡し、同じ時刻に両方を鳴らします。左右のスピーカーへの割り当ては変えません。</p>
   <div class="snippet"><div class="codehead"><span>Rust 案 · どこを包むかで加工する範囲を選ぶ</span><button data-copy="wrapCode">コピー</button></div>
 <pre><code id="wrapCode">let a = kick.gain(0.5)?.reverse();
 let pair = a.layer(hat);
@@ -1279,7 +1486,7 @@ song.track(tone, "x... .... x... ....")?;</code></pre></div>
       <tr><td>ピッチ</td><td>pitch_semitones で指定した半音数を加算します。速度による移調とは独立です。ピッチ処理は追加機能です。</td></tr>
       <tr><td>reverse</td><td>1 回ごとに向きを反転します。譜面の発音順は変えません。</td></tr>
       <tr><td>fade_in / fade_out</td><td>開始・終端ごとに、音源に最も近い指定を優先する案です。各ボイスで時間を数え直します。</td></tr>
-      <tr><td>layer / Event</td><td>左右に同じ合図を 1 回ずつ渡します。音の加工は通知の時刻・内容・件数に影響しません。発音確率の判定を一つにすれば、音と通知が一緒に休みます。</td></tr>
+      <tr><td>layer / Event</td><td>両方の子に同じ合図を 1 回ずつ渡します。音の加工は通知の時刻・内容・件数に影響しません。発音確率の判定を一つにすれば、音と通知が一緒に休みます。</td></tr>
     </tbody>
   </table></div>
   <p>異なる型を二つ重ねる場合は <code>layer</code> のままで十分です。Rust の配列で型を揃える必要がある場合だけ <code>.boxed()</code> を使います。</p>
@@ -1614,10 +1821,10 @@ song.duck(bass, drums, duck)?;</code></pre></div>
   <details>
     <summary>この図の計算と処理順</summary>
     <ol>
-      <li>同じ出力フレームの各トラックを、通常の音量・オートメーションまで反映して生成します。全チャンネルの絶対値の最大に <code>key_gain</code> を掛け、キーの判定値とします。この図では 1 倍です。</li>
+      <li>同じ出力フレームの各トラックを、通常の音量・オートメーションまで反映して生成します。キーの減衰前の信号から LFE を除き、残ったチャンネルの絶対値の最大に <code>key_gain</code> を掛け、判定値とします。この図では 1 倍です。</li>
       <li>判定値がしきい値以上なら目標ゲインを <code>10^(−12/20) ≈ 0.251</code>、未満なら 1 とします。これは音量を一定量だけ下げる簡単な方式です。</li>
       <li>初期ゲインは 1。目標へ下がるときはアタック、上がるときはリリースの時定数 τ 秒を使います。各フレームで差の <code>1 − exp(−1 / (出力レート × τ))</code> 倍だけ目標へ近づけ、τ が 0 なら即時適用します。ブロック境界で状態を初期化しません。</li>
-      <li>対象の音だけにこの倍率を掛けてから、ステム出力とミックスに渡します。減衰後の音を同じフレームの判定に使わないため、登録順で結果が変わりません。キーを出力しないときも判定用の信号は生成します。</li>
+      <li>対象トラックの全チャンネルに同じ倍率を掛け、音像を動かさずにステムとミックスへ渡します。減衰後の音を同じフレームの判定に使わないため、登録順で結果が変わりません。キーを出力しないときも判定用の信号は生成します。</li>
     </ol>
     <p>最初の案は対象ごとにキー 1 本です。自分自身の指定や重複は準備時に検出します。先読みは行いません。実音でしきい値付近の細かな揺れや、最初の打音が強く残りすぎないかを試聴で確認します。</p>
   </details>
@@ -1923,7 +2130,9 @@ mod tests {
     <thead><tr><th>対象</th><th>検証方法と判断基準</th></tr></thead>
     <tbody>
       <tr><td>最小構成</td><td>本体のみ、WAV 読み込み付き、解析クレート併用、両方の 4 構成をビルド。すべてで手持ちの PCM を渡せること。</td></tr>
-      <tr><td>トラック別出力</td><td>同じ初期状態、シード、入力 PCM から 1 周分を一括と可変長ブロックで出力し、各トラックの時刻・長さ・値が一致すること。メインに送るステムの和に各時刻のマスターを掛けた値がミックスと許容誤差内で一致すること。</td></tr>
+      <tr><td>トラック別出力</td><td>同じ初期状態、シード、入力 PCM から 1 周分を一括と可変長ブロックで出力し、各トラックの時刻・長さ・値が一致すること。参加ステムを出力配置に変換した和に各時刻のマスターを掛けた値がミックスと許容誤差内で一致すること。</td></tr>
+      <tr><td>チャンネルの順序</td><td>1 本ずつ異なる時刻に信号を入れ、各出力が変換行列の列と一致すること。5.1ch の側方と後方の取り違え、LFE だけの入力、逆相の左右、7.1ch の逆再生も検査する。</td></tr>
+      <tr><td>チャンネル数の混在</td><td>128 フレームで 1ch 入力、2ch ステム、6ch メインを同時に扱い、通知が 1 回だけ出ること。メインを 767 要素にした場合やステムだけ 127 フレームにした場合は、全出力と時計が変わる前に拒否すること。</td></tr>
       <tr><td>メインからの除外</td><td>検出用入力だけに音を入れ、対象を無音にするとメインは無音で入力ステムは残ること。次に対象を鳴らし、除外前後でダッキング量が変わらないこと。</td></tr>
       <tr><td>音量の独立性</td><td>マスターだけをゼロにしてもステム、キーの判定、イベントが変わらないこと。検出ゲインを変えてもキー自体のステムは変わらないこと。</td></tr>
       <tr><td>外部パラメーター</td><td>48 kHz で 24,000 から 10 ms の線形変化を始め、24,480 で目標に到達すること。ボイス数とブロック長を変えて再確認し、途中の目標変更や同時発音も試す。</td></tr>
@@ -1958,6 +2167,7 @@ mod tests {
   </ol>
   <h3>本体との境界</h3>
   <p>同じリポジトリに任意の解析クレート <code>sequencer-dsp</code> を置く案です。入力は PCM、レート、チャンネル数と配置。出力は元の音声に対するフレーム位置と推定値です。解析側からもシーケンサーの時計やトラックを要求しません。</p>
+  <p>多チャンネルの BPM 解析では、逆相の左右が相殺しないよう、各チャンネルでアタックの強さを求めてからまとめます。既定では LFE を除きます。音程推定は単音の聞こえるチャンネルを選び、無関係なマイクの信号を単純に混ぜません。解析に使った配置・順序・対象チャンネルも保存し、変更時はキャッシュを無効にします。</p>
   <div class="tbl"><table>
     <thead><tr><th>担当</th><th>受け持つ処理</th></tr></thead>
     <tbody>
@@ -1979,7 +2189,7 @@ mod tests {
   </table></div>
   <ol>
     <li><strong>開始と減衰。</strong> 検出したピークから直前の短時間エネルギーの谷へ戻ります。終端は音量が下がった状態の継続や次の発音を手掛かりに決めます。鍵盤を離した瞬間が音声から分からない場合は、リリース開始を未確定にします。</li>
-    <li><strong>ゼロクロス。</strong> 仮の切断位置の前後数 ms で波形の符号が変わる場所を探します。元の位置からの距離、全チャンネルの振幅、立ち上がりを削らないことを評価し、左右とも同じフレームで切ります。</li>
+    <li><strong>ゼロクロス。</strong> 仮の切断位置の前後数 ms で波形の符号が変わる場所を探します。元の位置からの距離、全チャンネルの振幅、立ち上がりを削らないことを評価し、全チャンネルを同じフレームで切ります。</li>
     <li><strong>見つからない場合。</strong> 無理に境界を移さず短いフェードを候補にします。元の位置と調整後の位置は両方保存します。立ち上がりまでの余白がある場合は、その長さも記録して発音を合わせます。</li>
   </ol>
   <p class="note">対象は単音を順に弾いた録音です。サステインペダルで余韻が重なる場合や和音の場合、時間方向の分割だけで各音を分離することはできません。前後の音が重なった候補は確認対象に残します。</p>
@@ -2004,7 +2214,7 @@ mod tests {
   <ol>
     <li>アタックと余韻を除き、音量・基音周波数・スペクトルの変化が小さい範囲を探します。</li>
     <li>基音が安定していれば <code>素材レート / 基音 Hz</code> を 1 周期の目安にし、整数周期に近い複数の長さを試します。音程が不明なら波形の自己相関などで反復の手掛かりを探します。</li>
-    <li>始点と終点付近の短い波形を正規化相互相関で比較し、振幅差・傾きの差・音量差も採点します。左右の片方だけで評価せず、無音に近い窓は候補から除きます。</li>
+    <li>始点と終点付近の短い波形を正規化相互相関で比較し、振幅差・傾きの差・音量差も採点します。全チャンネルで共通のループ点を選び、無音に近い窓は候補から除きます。</li>
     <li>上位候補を数周つないで試聴します。必要なら短いクロスフェードを試し、うなりや音色の変化も確認します。安定した持続部がない短い打音には「ループなし」を返せるようにします。</li>
   </ol>
   <p>この動作には、開始後に音を保持し、終了の合図で余韻へ移る再生用の型が必要です。現在の単発 Tone は発音を指示する設計なので、鍵盤を離す操作と該当ボイスの対応付けは別途検討します。</p>
@@ -2085,7 +2295,7 @@ for pair in tempo.beat_frames.windows(2) {
   <p>テンポは録音全体または指定した解析区間にひも付けます。推定候補と手で選んだ結果は別々に保存します。以下は上の図で 120 BPM を選んだ場合の抜粋です。先頭の拍は 48 kHz × 0.125 秒で 6,000 フレームです。</p>
   <div class="snippet"><div class="codehead"><span>JSON 案 · 確認済みのテンポと拍位置</span><button data-copy="tempoJson">コピー</button></div>
 <pre><code id="tempoJson">{
-  "source": { "id": "drum-loop-01", "rate": 48000, "channels": 1 },
+  "source": { "id": "drum-loop-01", "rate": 48000, "channels": 1, "layout": ["M"] },
   "tempo": {
     "range": [0, 96000],
     "bpm": 120.0,
@@ -2097,7 +2307,7 @@ for pair in tempo.beat_frames.windows(2) {
   <div class="snippet"><div class="codehead"><span>JSON 案 · 1 音の解析結果</span><button data-copy="analysisJson">コピー</button></div>
 <pre><code id="analysisJson">{
   "schema": 1,
-  "source": { "id": "piano-take-01-v2", "rate": 48000, "channels": 1 },
+  "source": { "id": "piano-take-01-v2", "rate": 48000, "channels": 1, "layout": ["M"] },
   "analysis": { "method": "pyin", "version": "example", "preset": "piano-v1" },
   "notes": [{
     "range": [48000, 96000],
@@ -2445,6 +2655,114 @@ function setCurrent() {
         else link.removeAttribute("aria-current");
     }
 }
+// 図の数値と Rust 例は、同じ出力行 × 入力列の行列から作る。
+const layouts = {
+    Mono: ["M"],
+    Stereo: ["L", "R"],
+    Surround51Side: ["L", "R", "C", "LFE", "SL", "SR"],
+    Surround51Back: ["L", "R", "C", "LFE", "BL", "BR"],
+    Surround71: ["L", "R", "C", "LFE", "BL", "BR", "SL", "SR"]
+};
+function routingRows(input, output) {
+    const s = Math.SQRT1_2;
+    function stereo(side, ch) {
+        if (ch === "M" || ch === side) return 1;
+        if (ch === "C") return s;
+        if (ch.length === 2 && ch.endsWith(side)) return input.length === 8 ? 0.5 : s;
+        return 0;
+    }
+    function gain(dest, ch) {
+        if (dest === "M") return (stereo("L", ch) + stereo("R", ch)) / 2;
+        if (output.length === 2) return stereo(dest, ch);
+        if (ch === "M") return Number(dest === "C");
+        if (output.length === 6 && dest.length === 2 && ch.length === 2) {
+            if (ch[1] !== dest[1]) return 0;
+            return input.length === 8 ? s : 1;
+        }
+        return Number(ch === dest);
+    }
+    return output.map(dest => input.map(ch => gain(dest, ch)));
+}
+function drawChannels(reset = false) {
+    const from = $("stemLayout").value, to = $("mainLayout").value;
+    const input = layouts[from], output = layouts[to];
+    const rows = routingRows(input, output);
+    const explicit = input.length > 2 && input.some(ch => !output.includes(ch));
+    const field = $("speakerField");
+    const positions = {L:"1/1", M:"1/2", C:"1/2", R:"1/3", SL:"2/1", SR:"2/3", BL:"3/1", BR:"3/3"};
+    const listener = document.createElement("span");
+    listener.className = "listener";
+    listener.innerHTML = "<b>↑</b>前方";
+    field.replaceChildren(listener);
+    const speakers = output.map(ch => {
+        const node = document.createElement("span");
+        if (ch === "LFE") node.className = "subwoofer";
+        else node.style.gridArea = positions[ch];
+        const name = document.createElement("b");
+        name.textContent = ch;
+        node.append(name, " ");
+        field.append(node);
+        return node;
+    });
+    const previous = reset ? "C" : $("probeChannels").querySelector('[aria-pressed="true"]')?.textContent;
+    const buttons = input.map((ch, column) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = ch;
+        button.onclick = () => select(column);
+        return button;
+    });
+    function select(column) {
+        buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === column));
+        const routes = [];
+        speakers.forEach((speaker, i) => {
+            const gain = rows[i][column];
+            const value = Number(gain.toFixed(3));
+            speaker.lastChild.textContent = " " + value;
+            speaker.classList.toggle("sent", gain !== 0);
+            if (gain) routes.push(output[i] + " × " + value);
+        });
+        $("routeResult").textContent = input[column] + " → " + (routes.join("、") || "出力なし");
+        $("routeDetails").textContent = (explicit ? "行列を指定します。" : "標準の割り当てです。") +
+            (routes.length ? "ほかの出力への加算は 0 です。" : "この例では低域効果音をメインに加えません。");
+    }
+    $("probeChannels").style.setProperty("--columns", input.length > 4 ? input.length / 2 : input.length);
+    $("probeChannels").replaceChildren(...buttons);
+    select(input.indexOf(previous) >= 0 ? input.indexOf(previous) : 0);
+    $("channelCounts").textContent = "128 フレームでステム " + (128 * input.length) +
+        " 個 → メイン " + (128 * output.length) + " 個の f32";
+    const code = [
+        "let sound = Sample::interleaved(pcm, 48_000, Layout::" + from + ")?;",
+        "let mut song = Sequencer::new(48_000, 120.0)?;",
+        "song.set_output_layout(Layout::" + to + ")?;",
+        'let track = song.track(sound, "x... .... .... ....")?;'
+    ];
+    if (from !== to) code.push("song.set_track_layout(track, Layout::" + from + ")?;");
+    if (explicit) {
+        code.push("", "// 列の順序は " + input.join(", "));
+        if (rows.some(row => row.includes(Math.SQRT1_2) || row.includes(Math.SQRT1_2 / 2))) {
+            code.push("const S: f32 = std::f32::consts::FRAC_1_SQRT_2;");
+        }
+        function literal(x) {
+            if (x === Math.SQRT1_2) return "S";
+            if (x === Math.SQRT1_2 / 2) return "S * 0.5";
+            return Number.isInteger(x) ? x.toFixed(1) : String(x);
+        }
+        code.push("let matrix = Matrix::from_rows([");
+        rows.forEach((row, i) => code.push("    [" + row.map(literal).join(", ") + "], // " + output[i]));
+        code.push("])?;", "song.set_main_matrix(track, matrix)?;");
+    }
+    code.push("", "let result = song.render_bars_to(1, Tracks::only([track]).with_mix())?;");
+    $("routeCode").textContent = code.join("\n");
+    highlight($("routeCode"));
+}
+$("stemLayout").onchange = $("mainLayout").onchange = () => drawChannels();
+$("resetChannels").onclick = () => {
+    $("stemLayout").value = "Surround51Side";
+    $("mainLayout").value = "Stereo";
+    drawChannels(true);
+};
+drawChannels(true);
 // 曲の 4 小節（四分音符 16 拍）を同じ横幅に描き、各トラックの小節を独立に反復する。
 function drawTrackClock() {
     const songBpm = Number($("songTempo").value);
