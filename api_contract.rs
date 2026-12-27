@@ -25,25 +25,41 @@ struct TriggerContext<'a> {
     gain: f32,
     reversed: bool,
     log: &'a mut Vec<Play>,
+    error: &'a mut Option<&'static str>,
 }
 
 impl TriggerContext<'_> {
+    // 兄弟に設定を漏らさない。記録先と検証エラーのみ共有する。
+    fn child(&mut self) -> TriggerContext<'_> {
+        TriggerContext {
+            log: &mut *self.log,
+            error: &mut *self.error,
+            ..*self
+        }
+    }
+
     fn play(&mut self, sample: &Sample) {
+        let level = self.hit.velocity * self.gain;
+        if !level.is_finite() || level < 0.0 {
+            self.error.get_or_insert("invalid level");
+            return;
+        }
         self.log.push(Play {
             frame: self.frame,
             name: sample.0,
-            level: self.hit.velocity * self.gain,
+            level,
             reversed: self.reversed,
         });
     }
 
-    // 親を変更せず、出力だけを共有した子のコンテキストを作る。
     fn with_gain(&mut self, gain: f32, f: impl FnOnce(&mut TriggerContext<'_>)) {
-        f(&mut TriggerContext {
-            gain: self.gain * gain,
-            log: &mut *self.log,
-            ..*self
-        });
+        let mut child = self.child();
+        child.gain *= gain;
+        if gain < 0.0 || !child.gain.is_finite() {
+            child.error.get_or_insert("invalid gain");
+            return;
+        }
+        f(&mut child);
     }
 }
 
@@ -86,18 +102,16 @@ trait ToneExt: Tone + Sized {
 
     fn reverse(mut self) -> impl Tone {
         tone_fn(move |ctx| {
-            self.trigger(&mut TriggerContext {
-                reversed: !ctx.reversed,
-                log: &mut *ctx.log,
-                ..*ctx
-            });
+            let mut child = ctx.child();
+            child.reversed = !child.reversed;
+            self.trigger(&mut child);
         })
     }
 
     fn layer(mut self, mut other: impl Tone) -> impl Tone {
         tone_fn(move |ctx| {
-            self.trigger(ctx);
-            other.trigger(ctx);
+            self.trigger(&mut ctx.child());
+            other.trigger(&mut ctx.child());
         })
     }
 
@@ -165,14 +179,14 @@ trait SequenceExt: Sequence + Sized {
 impl<S: Sequence> SequenceExt for S {}
 
 // 一度だけ生成した候補を、確定時刻の順に Tone へ渡す。
-// shift はテスト用の時刻補正。earliest は最大の前倒し幅（フレーム単位）。
+// shift は符号付きの補正量を返す。earliest は最大の前倒し幅（フレーム単位）。
 fn trace(
     mut tone: impl Tone,
     mut rhythm: impl Sequence,
     end: u64,
     block: u64,
     earliest: u64,
-    mut shift: impl FnMut(u64) -> u64,
+    mut shift: impl FnMut(u64) -> i64,
 ) -> Result<Vec<Play>, &'static str> {
     let mut log = Vec::new();
     let mut pending = Vec::new();
@@ -183,7 +197,8 @@ fn trace(
     }
     while start < end {
         let stop = start.saturating_add(block).min(end);
-        while !finished && next < stop.saturating_add(earliest) {
+        let horizon = stop.checked_add(earliest).ok_or("time overflow")?;
+        while !finished && next < horizon {
             let Some(step) = rhythm.next_step(StepContext { index }) else {
                 finished = true;
                 break;
@@ -193,11 +208,22 @@ fn trace(
                 return Err("zero advance");
             }
             if let Some(hit) = step.hit {
-                let frame = shift(next);
-                if frame < next.saturating_sub(earliest) {
-                    return Err("lookahead exceeded");
+                if !(0.0..=1.0).contains(&hit.velocity) {
+                    return Err("invalid velocity");
                 }
-                pending.push((frame, hit));
+                let delta = shift(next);
+                let frame = if delta < 0 {
+                    let early = delta.unsigned_abs();
+                    if early > earliest {
+                        return Err("lookahead exceeded");
+                    }
+                    next.saturating_sub(early)
+                } else {
+                    next.checked_add(delta as u64).ok_or("time overflow")?
+                };
+                if frame < end {
+                    pending.push((frame, hit));
+                }
             }
             next = next.checked_add(frames).ok_or("time overflow")?;
             index += 1;
@@ -205,14 +231,19 @@ fn trace(
         pending.sort_by_key(|&(frame, _)| frame);
         let count = pending.partition_point(|&(frame, _)| frame < stop);
         for (frame, hit) in pending.drain(..count) {
-            assert!(frame >= start);
+            debug_assert!(frame >= start);
+            let mut error = None;
             tone.trigger(&mut TriggerContext {
                 frame,
                 hit,
                 gain: 1.0,
                 reversed: false,
                 log: &mut log,
+                error: &mut error,
             });
+            if let Some(message) = error {
+                return Err(message);
+            }
         }
         start = stop;
     }
@@ -234,18 +265,18 @@ fn main() -> Result<(), &'static str> {
         _ => Some(Step::hit(ms(300))),
     });
 
-    for play in trace(tone, rhythm, 57_600, 128, 0, |t| t)? {
+    for play in trace(tone, rhythm, 57_600, 128, 0, |_| 0)? {
         println!("{} ms: {} ({})", play.frame / 48, play.name, play.level);
     }
 
     // 異種の Tone を初期化時にまとめる。加工は左の枝だけに適用。
     let [a, b] = [Sample("a").reverse().boxed(), Sample("b").boxed()];
     let pair = a.layer(b);
-    let once = generate(|_| Some(Step::hit(ms(100)))).map_hits(|mut hit| {
+    let once = generate(|s| (s.index == 0).then(|| Step::hit(ms(100)))).map_hits(|mut hit| {
         hit.velocity *= 0.8;
         hit
     });
-    println!("{:?}", trace(pair, once, 4800, 256, 0, |t| t)?);
+    println!("{:?}", trace(pair, once, 4800, 256, 0, |_| 0)?);
     Ok(())
 }
 
@@ -258,7 +289,7 @@ mod tests {
         let pair = Sample("a").gain(0.5).unwrap().reverse().layer(Sample("b"));
         let tone = pair.gain(0.8).unwrap().reverse();
         let rhythm = generate(|_| Some(Step::hit(ms(100))));
-        let log = trace(tone, rhythm, 4800, 128, 0, |t| t).unwrap();
+        let log = trace(tone, rhythm, 4800, 128, 0, |_| 0).unwrap();
         assert_eq!(
             log,
             [
@@ -286,7 +317,7 @@ mod tests {
                 1 => Some(Step::hit(ms(125))),
                 _ => None,
             });
-            let log = trace(Sample("a"), s, 6000, block, 240, |t| t - 240).unwrap();
+            let log = trace(Sample("a"), s, 6000, block, 240, |_| -240).unwrap();
             assert_eq!(log.len(), 1);
             assert_eq!(log[0].frame, 5760);
         }
@@ -310,7 +341,7 @@ mod tests {
             hit.velocity *= 0.5;
             hit
         });
-        let log = trace(tone, rhythm, 96_000, 128, 0, |t| t).unwrap();
+        let log = trace(tone, rhythm, 96_000, 128, 0, |_| 0).unwrap();
         assert_eq!(mapped, 3);
         assert_eq!(
             log.iter().map(|p| (p.frame, p.name)).collect::<Vec<_>>(),
@@ -329,7 +360,7 @@ mod tests {
                 advance: ms(5),
             })
         });
-        let log = trace(Sample("a"), rhythm, 600, 128, 0, |_| 240).unwrap();
+        let log = trace(Sample("a"), rhythm, 600, 128, 0, |t| 240 - t as i64).unwrap();
         assert_eq!(
             log.iter().map(|p| (p.frame, p.level)).collect::<Vec<_>>(),
             [(240, 0.8), (240, 0.2)]
@@ -346,9 +377,9 @@ mod tests {
             });
             let s = generate(|step| (step.index < 3).then(|| Step::hit(ms(5))));
             let log = trace(tone, s, 720, block, 240, |t| match t {
-                240 => 480,
-                480 => 240,
-                _ => t,
+                240 => 240,
+                480 => -240,
+                _ => 0,
             })
             .unwrap();
             assert_eq!(
@@ -362,8 +393,70 @@ mod tests {
     fn zero_advance_is_an_error() {
         let s = generate(|_| Some(Step::rest(ms(0))));
         assert_eq!(
-            trace(Sample("a"), s, 100, 64, 0, |t| t),
+            trace(Sample("a"), s, 100, 64, 0, |_| 0),
             Err("zero advance")
         );
+    }
+
+    #[test]
+    fn layer_isolates_custom_tones() {
+        let left = tone_fn(|ctx| {
+            ctx.gain = 0.25;
+            ctx.reversed = true;
+            ctx.play(&Sample("left"));
+        });
+        let rhythm = generate(|_| Some(Step::hit(ms(1))));
+        let log = trace(left.layer(Sample("right")), rhythm, 48, 48, 0, |_| 0).unwrap();
+        assert_eq!((log[0].level, log[0].reversed), (0.25, true));
+        assert_eq!((log[1].level, log[1].reversed), (1.0, false));
+    }
+
+    #[test]
+    fn invalid_velocity_and_gain_are_rejected() {
+        for velocity in [f32::NAN, f32::INFINITY, -0.1, 1.1] {
+            let rhythm = generate(|_| Some(Step::hit(ms(1)))).map_hits(|_| Hit { velocity });
+            assert_eq!(
+                trace(Sample("a"), rhythm, 48, 48, 0, |_| 0),
+                Err("invalid velocity")
+            );
+        }
+        let tone = Sample("a").gain(f32::MAX).unwrap().gain(2.0).unwrap();
+        let rhythm = generate(|_| Some(Step::hit(ms(1))));
+        assert_eq!(trace(tone, rhythm, 48, 48, 0, |_| 0), Err("invalid gain"));
+    }
+
+    #[test]
+    fn early_hits_clamp_to_zero_and_end_is_exclusive() {
+        // 0, 240, 480, 720 を 240 フレーム前倒し。補正後 480 は対象外。
+        for block in [1, 127, 240, 480, 1000] {
+            let rhythm = generate(|_| Some(Step::hit(ms(5))));
+            let log = trace(Sample("a"), rhythm, 480, block, 240, |_| -240).unwrap();
+            assert_eq!(log.iter().map(|p| p.frame).collect::<Vec<_>>(), [0, 0, 240]);
+        }
+    }
+
+    #[test]
+    fn delayed_hits_survive_sequence_end() {
+        let mut finished = false;
+        let rhythm = generate(|s| {
+            assert!(!finished, "None を返した列の再呼び出し");
+            finished = s.index == 2;
+            (!finished).then(|| Step::hit(ms(1)))
+        });
+        let log = trace(Sample("a"), rhythm, 288, 48, 0, |_| 240).unwrap();
+        assert_eq!(log.len(), 1);
+        assert_eq!(log[0].frame, 240);
+    }
+
+    #[test]
+    fn invalid_block_or_lookahead_is_an_error() {
+        let run = |block, early, shift| {
+            let rhythm = generate(|_| Some(Step::hit(ms(1))));
+            trace(Sample("a"), rhythm, 48, block, early, |_| shift)
+        };
+        assert_eq!(run(0, 0, 0), Err("empty block"));
+        assert_eq!(run(48, 239, -240), Err("lookahead exceeded"));
+        assert_eq!(run(48, 240, i64::MIN), Err("lookahead exceeded"));
+        assert_eq!(run(48, u64::MAX, 0), Err("time overflow"));
     }
 }
