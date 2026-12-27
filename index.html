@@ -166,6 +166,26 @@ pre.long{max-height:68vh}
 #soundStatus{color:#ffd4aa;font-size:14px}
 #patterns pre{padding:14px 20px}
 .switches{display:flex;gap:6px;flex-wrap:wrap}
+#tailFigure .row{margin:14px 0}
+#tailFigure label{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+#tailFigure select{padding:6px 9px}
+#tailFigure input{width:clamp(90px,20vw,190px)}
+#tailFigure :disabled{opacity:.55;cursor:default}
+#tailFigure .tail-options{gap:12px 24px}
+#tailFigure .switches button{padding:6px 10px}
+#tailFigure svg{display:block;width:100%;height:108px;overflow:visible}
+#tailFigure .tail-chart{background:#f3f7f4;border-radius:9px;padding:12px 16px;margin-top:14px}
+#tailFigure .axis{position:relative;height:24px;font:12px/24px var(--mono);color:var(--muted)}
+#tailBoundary{position:absolute;transform:translateX(-50%);color:var(--warm);white-space:nowrap}
+#tailResult{margin-top:10px;font-size:15px}
+#tailLegend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+#tailLegend b{color:var(--accent)}
+#tailTime{min-width:3.5em}
+@media(max-width:550px){
+  #tailFigure .switches{display:grid;grid-template-columns:1fr;width:100%}
+  #tailFigure .tail-chart{padding:10px}
+  #tailFigure .axis{font-size:11px}
+}
 .switches button[aria-pressed=true]{background:var(--accent);color:white;border-color:var(--accent)}
 #trackClock .row{margin:16px 0;align-items:end}
 #trackClock label{display:grid;gap:3px;font-size:13px}
@@ -363,6 +383,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <b>GETTING STARTED</b>
   <a href="#dx" aria-current="location"><span>00</span>最初に書くコード</a>
   <a href="#intro"><span>01</span>1 小節を試す</a>
+  <a href="#tone-tail" class="sub"><span>→</span>Step を越える余韻</a>
   <a href="#flow"><span>02</span>発音までの流れ</a>
   <a href="#output" class="sub"><span>→</span>ステムと出力先</a>
   <a href="#channels" class="sub"><span>→</span>チャンネルと配置</a>
@@ -550,6 +571,51 @@ let stems = song.render_bars_to(4, targets)?;</code></pre></div>
     <figcaption>色の付いたマスで発音します。マスを押して音を増減し、二つの反転を別々に試せます。編集すると試聴は停止します。音量は小さめからお試しください。</figcaption>
   </figure>
   <div class="row noprint"><a class="button primary" href="#example">この設定の Rust コードを見る ↓</a><a class="button" href="#patterns">文字列・配列で見る</a><a class="button" id="toLog" href="#trace">発音時刻で見る</a></div>
+  <h3 id="tone-tail">Step の終わりで切るか、余韻を残すか</h3>
+  <p>120 BPM の 16 分音符は 125 ms。長さ 180 ms のキックは、次のマスに 55 ms はみ出します。音ごとに終わり方を選べます。指定を省くと素材の最後まで鳴ります。</p>
+  <figure class="sheet" id="tailFigure">
+    <div class="fig">TONE &nbsp; / &nbsp; STEP END</div>
+    <div class="row">
+      <label>音を選ぶ<select id="tailTrack"><option value="0">Kick · 180 ms</option><option value="1">Snare · 130 ms</option><option value="2">Hat · 50 ms</option></select></label>
+      <div class="switches" id="tailModes" role="group" aria-label="余韻の扱い">
+        <button data-tail="Natural" aria-pressed="true">最後まで鳴らす</button>
+        <button data-tail="Cut" aria-pressed="false">Step で切る</button>
+        <button data-tail="Fade" aria-pressed="false">フェードして切る</button>
+      </div>
+    </div>
+    <div class="row tail-options">
+      <label>フェード<input id="tailFade" type="range" min="0" max="200" value="8" disabled><output id="tailTime" for="tailFade">8 ms</output></label>
+      <label>イージング<select id="tailEase" disabled>
+        <option value="SmoothStep">両端を滑らかに</option>
+        <option value="Linear">直線</option>
+        <option value="EaseIn">ゆっくり下げ始める</option>
+        <option value="EaseOut">早く下げ始める</option>
+      </select></label>
+    </div>
+    <div class="tail-chart">
+      <div id="tailLegend"><b>実際のゲイン</b><span>点線は元の長さ</span></div>
+      <svg viewBox="0 0 600 108" preserveAspectRatio="none" role="img" aria-labelledby="tailResult">
+        <path id="tailBase" stroke="#829791" stroke-dasharray="4 4" fill="none" vector-effect="non-scaling-stroke"/>
+        <path id="tailArea" fill="#a9e1cd" fill-opacity=".52"/>
+        <path id="tailLine" stroke="#086656" stroke-width="3" fill="none" vector-effect="non-scaling-stroke"/>
+        <path id="tailEdge" stroke="#bc5620" stroke-width="1.6" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="axis"><span>0</span><span id="tailBoundary"></span></div>
+    </div>
+    <p id="tailResult" role="status"></p>
+    <div class="row">
+      <button class="primary" id="tailListen">▶ 1 音を試聴</button>
+      <a href="#intro">1 小節で聴く ↑</a>
+      <a href="#tail-rules">境界の規則を見る ↓</a>
+      <span id="tailStatus" role="status"></span>
+    </div>
+    <figcaption>図と 1 音の試聴には先頭の Step の長さを使います。上の BPM と波形の反転も反映します。各音の設定は 1 小節の再生、発音ログ、<a href="#example">WAV 出力用の Rust コード</a>に共通です。変化が分かりにくいときは波形を反転し、フェードを 40 ms にして比べてください。</figcaption>
+  </figure>
+  <div class="snippet"><div class="codehead"><span>Rust · 各 Tone に現在の設定を付ける</span><button data-copy="tailCode">コピー</button></div>
+<pre><code id="tailCode">let kick = kick.tail(Tail::Natural);
+let snare = snare.tail(Tail::Natural);
+let hat = hat.tail(Tail::Natural);</code></pre></div>
+  <p><code>Tail::Fade(ms(8), Ease::SmoothStep)</code> なら、Step の終端までに 8 ms かけて消えます。この例の <code>tail</code> は <a href="./api_contract.rs">発音ログの Rust 教材</a>でも使えます。親から別の設定を受け継がない場合、<code>Tail::Natural</code> の行は省略できます。1 ステップの長さも、次の発音時刻も変わりません。</p>
   <h3>この資料で扱う範囲</h3>
   <p>目標は、開発者が自分のアプリに組み込める Rust ライブラリです。音源は PCM（各時点の振幅を数値として並べたデータ）です。専用の DAW 画面や MIDI の再生は当面の対象に含めません。</p>
   <div class="pair">
@@ -905,7 +971,7 @@ while let Some(event) = control.next_event() {
   <p>一括生成では、出力指定に <code>.with_events()</code> を加えた場合だけ、結果の <code>.events()</code> から時刻付きのイベント一覧を取得できる案です。実時間再生では<a href="#runtime">通知キュー</a>を使います。独自のイベントが自動的に VST のイベントになるわけではないため、DAW へ渡す場合はプラグイン側で対応する形式へ変換します。</p>
 
   <h4 id="monitor">任意の Tone だけ、今も再生中か確認する</h4>
-  <p>「発音した瞬間」と「今も鳴っているか」は別です。休符に入っても前のキックの余韻は続きます。<code>Event</code> はある瞬間の合図、<code>watch</code> は選んだ Tone の継続状態を知るための拡張とします。通常の <code>Tone</code> に必須メソッドは追加しません。</p>
+  <p>「発音した瞬間」と「今も鳴っているか」は別です。既定では休符に入っても前のキックの余韻は続きます。<code>Event</code> はある瞬間の合図、<code>watch</code> は選んだ Tone の継続状態を知るための拡張とします。通常の <code>Tone</code> に必須メソッドは追加しません。</p>
   <div class="snippet"><div class="codehead"><span>Rust 案 · 監視したい音にだけハンドルを付ける</span><button data-copy="watchCode">コピー</button></div>
 <pre><code id="watchCode">let (kick, meter) = kick.watch();
 let drums = song.track(kick.layer(hat), pattern)?;
@@ -1020,7 +1086,7 @@ let hat   = "x.x. x.x. x.x. x.x.";</code></pre>
     <thead><tr><th>記号</th><th>意味</th><th>ステップの進み方</th></tr></thead>
     <tbody>
       <tr><td><code>x</code></td><td>波形の再生を開始する</td><td>1 進む</td></tr>
-      <tr><td><code>.</code></td><td>新たに発音しない。余韻は続く</td><td>1 進む</td></tr>
+      <tr><td><code>.</code></td><td>新たに発音しない。既定では余韻が続く</td><td>1 進む</td></tr>
       <tr><td>半角空白</td><td>読みやすさのために挿入</td><td>進まない</td></tr>
       <tr><td>その他</td><td>タブや全角空白も含め入力エラー</td><td>位置を示して中断</td></tr>
     </tbody>
@@ -1075,7 +1141,7 @@ song.track(kit, pattern)?;</code></pre></div>
     <p>文字列も配列も同じ譜面を作ります。名前付きの文字列では A〜Z の英大文字 1 個を名前にし、マスを半角空白で区切ります。<code>~</code> 単独、<code>~.</code>、未登録の名前、空の譜面はエラーです。休みだけの譜面は指定したマス数の休みになります。従来の <code>x...</code> はそのまま使えます。</p>
   </details>
   <ul>
-    <li><strong>休みは時間を使います。</strong> 初期値では 0 秒で A、0.5 秒で逆 B、1 秒で休み、1.5 秒で D が始まり、2 秒で試聴が終わります。長い B の余韻は休みの間も続きます。休みを完全な無音にしたい場合は B の区間とフェードを調整します。</li>
+    <li><strong>休みは時間を使います。</strong> 初期値では 0 秒で A、0.5 秒で逆 B、1 秒で休み、1.5 秒で D が始まり、2 秒で試聴が終わります。既定では長い B の余韻は休みの間も続きます。休符に B を残したくない場合は、登録前に <a href="#tail-rules"><code>b.tail(Tail::Fade(ms(8), Ease::SmoothStep))</code></a> を指定します。</li>
     <li><strong>向きは発音ごとに決まります。</strong> 多チャンネルでも、1 フレーム内のチャンネル順は保ちます。<a href="#playback">並びだけを反転</a>すると D → 休 → 逆B → A です。元の並びで <code>kit.reverse()</code> を掛けると逆A → B → 休 → 逆D になります。</li>
     <li><strong>先頭に戻る場合</strong>は <code>A ~B . D</code> の 4 マスで 1 周です。<strong>折り返す場合</strong>は <code>A ~B . D . ~B</code> の 6 マスで 1 周です。両端を二度鳴らさず、次の周の A に続きます。戻りでも休みは 1 拍、B は逆再生のままです。</li>
     <li>図の 4 枚のカードは元の譜面です。上には 1 周分の順序を表示し、試聴中は今の位置を枠で示します。ループを指定すると下の Rust 例にも周回数が入ります。<a href="#track-loops">トラックとシーケンスで別の方式を選ぶ例</a>もあります。</li>
@@ -1603,7 +1669,7 @@ song.track(hat, beat.repeat(4)?.then(fill))?;</code></pre></div>
     <summary>ループ境界での発音、状態、独自の Sequence の扱い</summary>
     <ul>
       <li><strong>位置。</strong> 区間は開始を含み終端を含みません。休符も長さに数えます。終端と次の先頭が同じフレームなら、次の先頭にある指示を 1 回だけ処理します。端数は周回をまたいで保持します。</li>
-      <li><strong>余韻と状態。</strong> すでに鳴っているボイスは自然に終了するまで残ります。Tone の交互再生や乱数の状態、外部操作の値、マスター、ほかのトラックの位置は巻き戻しません。トラックのカーブに段差がある場合は端の値を揃えるか、平滑化を使います。</li>
+      <li><strong>余韻と状態。</strong> すでに鳴っているボイスは既定では自然に終了するまで残ります。<a href="#tail-rules">Step で切る指定</a>は周回の最後のマスでも有効です。Tone の交互再生や乱数の状態、外部操作の値、マスター、ほかのトラックの位置は巻き戻しません。トラックのカーブに段差がある場合は端の値を揃えるか、平滑化を使います。</li>
       <li><strong>時計。</strong> 拍指定はそのトラックの BPM に従い、秒指定は秒数を保ちます。トラックの周回で曲の時計と通知のフレーム番号は戻りません。最終周で候補の生成は終わります。すでに予約した遅延発音と余韻は、書き出し範囲内で引き続き処理します。</li>
       <li><strong>再生できる範囲。</strong> 長さが決まり、先頭から再生し直せる譜面に反復を提供します。独自の <code>Sequence</code> に <code>Clone</code> やリセット用の必須メソッドは追加しません。状態を持つ生成器は、必要な区間のステップ列を事前に確定してから繰り返せます。</li>
       <li><strong>入力の検査。</strong> 空区間、範囲外、長さ 0、無限列の後への連結、無限列を包むトラックループは登録・準備時までに拒否します。ライブ入力は自動で録音しません。外部音声を反復したい場合は録音済みの PCM を音源として渡します。</li>
@@ -1631,6 +1697,44 @@ let bend = dry.pitch_semitones(Ramp::linear(0.0, 7.0, ms(250)))?;</code></pre></
     <figcaption>30 ms の音なら最初の 3 ms で音量を上げ、18 ms から末尾の 12 ms で下げます。縦軸は波形に掛けるゲインです。3 ms は 48 kHz で 144 フレームに相当します。</figcaption>
   </figure>
   <p>開始・停止時に振幅が急変して出る「プチッ」という音を減らすための指定です。既定は波形をそのまま使い、必要なときにフェードを足します。指定時間の合計が音より長い場合は比率を保って両方を短くする案です。逆再生でも聴こえる順に適用します。</p>
+  <h4 id="tail-rules">Step を越える音だけに終わり方を指定する</h4>
+  <p><a href="#tone-tail">第 1 章で試せる設定</a>です。たとえば長いスネアを 1 マスに収め、上に重ねたシンバルは最後まで鳴らしたい場合、スネアだけに <code>tail</code> を付けます。通常の Tone、ランダムに選んだ音、逆再生した音にも同じ指定を使えます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust · 音を重ねて別々に止める</span><button data-copy="tailLayer">コピー</button></div>
+<pre><code id="tailLayer">let short = snare.tail(Tail::Fade(ms(8), Ease::SmoothStep));
+let pair = short.layer(cymbal); // シンバルは既定の Natural
+let dry = kick.tail(Tail::Cut); // フェードせずに切る</code></pre></div>
+  <div class="tbl"><table>
+    <thead><tr><th>指定</th><th>180 ms の素材、125 ms の Step の場合</th></tr></thead>
+    <tbody>
+      <tr><td><code>Tail::Natural</code>（既定）</td><td>180 ms まで再生。次のマスが休符なら余韻だけが残り、発音なら別のボイスと重なる。</td></tr>
+      <tr><td><code>Tail::Cut</code></td><td>125 ms で打ち切る。終端直前の振幅が大きいとクリック音が出ることがある。</td></tr>
+      <tr><td><code>Tail::Fade(ms(8), Ease::SmoothStep)</code></td><td>117 ms から滑らかに下げ、125 ms の直前でゲインを 0 にする。次の Step にはみ出さない。</td></tr>
+    </tbody>
+  </table></div>
+  <p>音源に近い指定を優先します。たとえば <code>pair.tail(Tail::Cut)</code> を追加すると、設定済みのスネアは 8 ms でフェードし、指定のないシンバルだけが即時カットになります。常に余韻を残す子には <code>Tail::Natural</code> を明示します。</p>
+  <p>いずれも素材がちょうど収まる場合や短い場合は加工しません。素材を引き伸ばしたり、足りない分をループさせたりしません。素材そのものの末尾にも常にフェードを付けたいときは <code>fade_out</code> を使います。</p>
+  <h4>フェードの形とフレーム境界</h4>
+  <p>48 kHz で 8 ms は 384 フレームです。先頭の Step が <code>[0, 6000)</code> なら 5,616 番のゲインは 1、5,999 番は 0 で、6,000 番には書きません。全チャンネルに同じゲインを掛けます。ブロックをまたいでも発音からの通算フレームを使います。</p>
+  <p>フェードの長さを N、フェード内の位置を 0 始まりの i とすると、残りの割合は <code>q = (N − 1 − i) / (N − 1)</code> です。長すぎる指定は発音から Step 終端までに収めます。0 フレームは即時カット、1 フレームは最後の値だけを 0 にします。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>イージング</th><th>ゲイン</th><th>音量の変わり方</th></tr></thead>
+    <tbody>
+      <tr><td>Linear</td><td>q</td><td>振幅を一定の割合で下げる。</td></tr>
+      <tr><td>SmoothStep</td><td>q²(3 − 2q)</td><td>両端の傾きが 0。切り替えを滑らかにする。</td></tr>
+      <tr><td>EaseIn</td><td>q(2 − q)</td><td>ゆっくり下げ始める。中間で 0.75 倍。</td></tr>
+      <tr><td>EaseOut</td><td>q²</td><td>早く下げ始める。中間で 0.25 倍。</td></tr>
+    </tbody>
+  </table></div>
+  <details>
+    <summary>再生エンジンでの扱い（設計案）</summary>
+    <ul>
+      <li><strong>どの Step まで鳴るか。</strong> 発音を作った最も内側の Step の終端を使います。次の発音、親のループ、ブロックの末尾は基準にしません。折り返しでも実際に通るマスの長さを使います。Step のない単音プレーヤーでは自然に終了します。</li>
+      <li><strong>時刻補正。</strong> 発音が遅れても譜面上の終端は動かしません。終端以降にずれた場合、Cut と Fade の枝ではボイスを作りません。同じ Tone の Natural の枝や時刻付きイベントは処理します。<code>watch</code> は開始したボイスだけを、フェードが終わるまで数えます。</li>
+      <li><strong>テンポと速度。</strong> 秒指定は秒のまま、拍指定は各トラックのテンポから終端を求めます。素材の長さは速度と方向を反映した残り再生時間で判定します。逆再生のフェードも聴こえる順の末尾に掛けます。</li>
+      <li><strong>再生中の変更。</strong> 予定済みのテンポ変化は先に反映します。外部操作で終端が早まった場合は残り時間でフェードします。フェード中の変更では現在のゲインから新しい終端へつなぎ、消えた音を再開しません。すでに出力した部分は修正できないため、直前の変更では指定時間を確保できないことがあります。</li>
+      <li><strong>ほかの停止条件。</strong> 素材の終端、Step 制限、チョークによる停止のうち、先に来た時点でボイスを終了します。素材のフェードやチョークと重なる区間は各ゲインを掛けます。一括出力の指定範囲は Natural でも延びません。連続再生では周回を越えて余韻を保てます。</li>
+    </ul>
+  </details>
   <h4>トラック全体を動かす</h4>
   <div class="snippet"><div class="codehead"><span>Rust 案 · オートメーショントラックと操作中のランプ</span><button data-copy="api13">コピー</button></div>
 <pre><code id="api13">let drums = song.track(kick, "x... x... x... x...")?;
@@ -1705,6 +1809,7 @@ song.track(tone, "x... .... x... ....")?;</code></pre></div>
       <tr><td>gain / speed</td><td>ゲインと速度倍率はそれぞれ掛け合わせます。ゲインは 0 以上、速度は 0 より大きい有限値です。方向は reverse で指定します。</td></tr>
       <tr><td>ピッチ</td><td>pitch_semitones で指定した半音数を加算します。速度による移調とは独立です。ピッチ処理は追加機能です。</td></tr>
       <tr><td>reverse</td><td>1 回ごとに向きを反転します。譜面の発音順は変えません。</td></tr>
+      <tr><td><a href="#tail-rules">tail</a></td><td>音源に最も近い指定が有効です。親に Fade、子に Natural を指定すれば、その子だけ余韻を残せます。兄弟の指定は互いに影響しません。</td></tr>
       <tr><td>fade_in / fade_out</td><td>開始・終端ごとに、音源に最も近い指定を優先する案です。各ボイスで時間を数え直します。</td></tr>
       <tr><td>layer / Event</td><td>両方の子に同じ合図を 1 回ずつ渡します。音の加工は通知の時刻・内容・件数に影響しません。発音確率の判定を一つにすれば、音と通知が一緒に休みます。</td></tr>
     </tbody>
@@ -1729,7 +1834,7 @@ song.track(tone, "x... x... x... x...")?;</code></pre></div>
 });
 
 song.track(kick, rhythm)?;</code></pre></div>
-  <p><code>Step::hit(ms(300))</code> は<strong>今鳴らし、次へ 300 ms 進む</strong>という意味です。最初の発音を遅らせるなら、先頭に休みを置きます。次の表の時刻は曲頭を 0 とします。</p>
+  <p><code>Step::hit(ms(300))</code> は<strong>今鳴らし、次へ 300 ms 進む</strong>という意味です。音の長さをこの Step に収める場合は Tone 側に <a href="#tail-rules"><code>tail</code></a> を指定します。最初の発音を遅らせるなら、先頭に休みを置きます。次の表の時刻は曲頭を 0 とします。</p>
   <div class="tbl"><table>
     <thead><tr><th>返り値</th><th>現在位置での処理</th><th>次の位置</th></tr></thead>
     <tbody>
@@ -1895,7 +2000,7 @@ song.track(sample.speed(EaseIn)?, "x... .... x... ....")?;</code></pre></div>
 rustc --edition=2021 --test api_contract.rs -o checks
 ./checks</code></pre></div>
   <p>教材の <code>kit.prepare(pattern.repeat(1)?, ms(500))?</code> は、実際に使う Kit と譜面の組み合わせを検査し、1 周分の発音規則を作ります。<code>repeat(2)?</code> で 2 周、<code>repeat</code> を外すと書き出す間は曲が続きます。2 周を最後まで記録するには <code>trace</code> の出力終端も 192,000 に変更します。本体の API 案では登録・準備時にこの検査を行います。</p>
-  <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて二つの音を重ねたときの設定と、<a href="#loop-mode">ループ方式の比較</a>が表示されます。最初の 8 マスは <code>Forward</code> が A B C D A B C D、<code>PingPong</code> が A B C D C B A B です。最後に<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
+  <p>最初に <code>0 ms: soft</code>、<code>600 ms: soft</code>、<code>900 ms: hard</code> の順で、各音のゲインが 0.5 と表示されます。続いて 3 音を重ねたときの <code>step_end</code>（元のマスの終端）と <a href="#tail-rules"><code>tail</code></a>（Fade・Natural・Cut）、<a href="#loop-mode">ループ方式の比較</a>が表示されます。最初の 8 マスは <code>Forward</code> が A B C D A B C D、<code>PingPong</code> が A B C D C B A B です。最後に<a href="#named-steps">名前付きの譜面</a>の <code>0 ms: A</code>、<code>500 ms: 逆B</code>、<code>1500 ms: D</code> を確認できます。</p>
   <p><code>trace</code> の最後の引数は、元の時刻を受け取り、移動量を符号付きフレーム数で返します。たとえば <code>trace(tone, rhythm, 6000, 128, 240, |_| -240)?</code> は一律 5 ms の前倒しです。曲頭の音は 0 に留まり、元の位置が 6,000 の音は 5,760 で出ます。書き出す範囲は補正後の時刻で判定します。<a href="#formal">先読みの形式検証</a>と<a href="#review">境界条件のレビュー</a>も参照してください。</p>
   <p class="note">この教材は 48 kHz・整数ミリ秒・オフライン専用の小さな検証例です。拍の変換、実時間のキュー、実際の DSP、公開クレートは含みません。HTML 単体で読んでいる場合は <a href="https://github.com/SuzukiDaishi/sequencer/blob/main/docs/api_contract.rs">GitHub のソース</a>からも取得できます。音を出力する教材は<a href="#example">第 8 章</a>です。</p>
 
@@ -2095,7 +2200,7 @@ engine.render_to(&amp;mut io)?;</code></pre></div>
 <section id="example">
   <span class="chapter">08 &nbsp; / &nbsp; RUNNABLE EXAMPLE</span>
   <h2>Rust で 1 小節を WAV に書き出す</h2>
-  <p>以下は、標準ライブラリだけで完結する教材です。Rust 1.85.1 で動作を確認しています。Cargo プロジェクトや音声デバイスは必要ありません。<a href="#intro">第 1 章</a>のマス、BPM、二つの反転設定を変更すると、ソース先頭の定数と下の予想値が更新されます。</p>
+  <p>以下は、標準ライブラリだけで完結する教材です。Rust 1.85.1 で動作を確認しています。Cargo プロジェクトや音声デバイスは必要ありません。<a href="#intro">第 1 章</a>のマス、BPM、二つの反転設定、<a href="#tone-tail">音ごとの余韻</a>を変更すると、ソース先頭の定数が更新されます。下の予想フレーム数は BPM で決まります。</p>
   <h3>実行手順</h3>
   <ol>
     <li>「render.rs を保存」でソースを取得するか、コードをコピーして <code>render.rs</code> という名前で空の作業フォルダに保存します。</li>
@@ -2123,6 +2228,8 @@ const STEPS: usize = 16;
 const BPM: usize = 120;
 const REVERSE_STEPS: bool = false;
 const REVERSE_PCM: bool = false;
+// Kick, Snare, Hat の順。例は Tail::Fade(ms(8), Ease::SmoothStep)。
+const TAILS: [Tail; 3] = [Tail::Natural, Tail::Natural, Tail::Natural];
 const PATTERNS: [&amp;str; 3] = [
     "x... .... x... ....",
     ".... x... .... x...",
@@ -2179,7 +2286,59 @@ fn slot_for(hit: usize, reverse: bool) -&gt; usize {
     if reverse { STEPS - 1 - hit } else { hit }
 }
 
-// 4. 各音を発音位置から加算。小節末を越える余韻はここでは切る。
+// 4. 発音した Step からはみ出す場合だけ、終端を制限する。
+#[derive(Clone, Copy)]
+pub enum Ease { Linear, SmoothStep, EaseIn, EaseOut }
+
+#[derive(Clone, Copy)]
+pub enum Tail { Natural, Cut, Fade(usize, Ease) }
+
+// この教材は 48 kHz 固定。ミリ秒を出力フレーム数へ変換する。
+pub const fn ms(n: u16) -&gt; usize {
+    n as usize * (RATE / 1_000)
+}
+
+struct VoiceWindow {
+    frames: usize,
+    fade: usize,
+    ease: Ease,
+}
+
+fn voice_window(source: usize, step: usize, tail: Tail) -&gt; VoiceWindow {
+    let mut voice = VoiceWindow { frames: source, fade: 0, ease: Ease::Linear };
+    if source &gt; step {
+        match tail {
+            Tail::Natural =&gt; {}
+            Tail::Cut =&gt; voice.frames = step,
+            Tail::Fade(n, ease) =&gt; {
+                voice.frames = step;
+                voice.fade = n.min(step);
+                voice.ease = ease;
+            }
+        }
+    }
+    voice
+}
+
+impl VoiceWindow {
+    // i は発音からの通算位置。ブロックごとに数え直さない。
+    fn gain(&amp;self, i: usize) -&gt; f64 {
+        if i &gt;= self.frames { return 0.0; }
+        let left = self.frames - i;
+        if left &gt; self.fade { return 1.0; }
+        if left == 1 { return 0.0; } // 1 フレームのフェードもここで終了
+        if left == self.fade { return 1.0; }
+        let q = (left - 1) as f64 / (self.fade - 1) as f64;
+        match self.ease {
+            Ease::Linear =&gt; q,
+            Ease::SmoothStep =&gt; q * q * (3.0 - 2.0 * q),
+            Ease::EaseIn =&gt; q * (2.0 - q),
+            Ease::EaseOut =&gt; q * q,
+        }.clamp(0.0, 1.0)
+    }
+}
+
+// 5. Step の長さは隣り合う境界の差。出力自体は 1 小節まで。
 fn render() -&gt; Result&lt;Vec&lt;f64&gt;, String&gt; {
     if !(60..=180).contains(&amp;BPM) {
         return Err("BPM must be in 60..=180".into());
@@ -2193,15 +2352,18 @@ fn render() -&gt; Result&lt;Vec&lt;f64&gt;, String&gt; {
         }
         for hit in hits {
             let slot = slot_for(hit, REVERSE_STEPS);
-            for (dst, src) in mix[frame(slot)..].iter_mut().zip(&amp;pcm) {
-                *dst += *src;
+            let start = frame(slot);
+            let voice = voice_window(pcm.len(), frame(slot + 1) - start, TAILS[track]);
+            let out = mix[start..].iter_mut().take(voice.frames);
+            for (i, (dst, src)) in out.zip(&amp;pcm).enumerate() {
+                *dst += *src * voice.gain(i);
             }
         }
     }
     Ok(mix)
 }
 
-// 5. PCM 16 bit、1 ch、リトルエンディアンで保存。既存ファイルは保護する。
+// 6. PCM 16 bit、1 ch、リトルエンディアンで保存。既存ファイルは保護する。
 fn pcm16(sample: f64) -&gt; i16 {
     (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16
 }
@@ -2255,6 +2417,17 @@ mod tests {
     }
 
     #[test]
+    fn fade_shapes() {
+        for (ease, center) in [(Ease::Linear, 0.5), (Ease::SmoothStep, 0.5),
+                              (Ease::EaseIn, 0.75), (Ease::EaseOut, 0.25)] {
+            let w = voice_window(8, 6, Tail::Fade(5, ease));
+            assert_eq!((w.gain(1), w.gain(3), w.gain(5)), (1.0, center, 0.0));
+            assert!((0..6).all(|i| w.gain(i) &gt;= w.gain(i + 1)));
+            assert_eq!(voice_window(6, 6, Tail::Fade(5, ease)).gain(5), 1.0);
+        }
+    }
+
+    #[test]
     fn output() {
         let mix = render().unwrap();
         assert_eq!(mix.len(), frame(16));
@@ -2272,7 +2445,8 @@ mod tests {
       <tr><td><code>parse</code></td><td>空白を除いて 16 ステップかを調べ、<code>x</code> の位置を集めます。想定外の文字は位置付きのエラーになります。</td></tr>
       <tr><td><code>drum</code></td><td>キックは周波数が下がる正弦波、スネアは正弦波とノイズ、ハイハットは短いノイズです。固定シードで毎回同じ素材を作ります。</td></tr>
       <tr><td><code>frame</code></td><td>60 秒 ÷ 4 分割で係数 15 を得ます。正の整数の割り算で最も近いフレームに丸めるため、分子に <code>BPM / 2</code> を足します。</td></tr>
-      <tr><td><code>render</code></td><td>発音ごとに出力の残りと音源を <code>zip</code> で組み合わせ、短い方の末尾まで加算します。順序の反転は書き込み先、波形の反転は読み出す値に作用します。</td></tr>
+      <tr><td><code>voice_window</code> / <code>gain</code></td><td>発音するマスの両端のフレーム位置を引き、その幅を越える音だけを制限します。設定は先頭の <code>TAILS</code> から読み、各ボイスにゲインを掛けてから足します。</td></tr>
+      <tr><td><code>render</code></td><td>発音ごとに <code>take</code> で出力をボイスの長さに制限し、<code>zip</code> で音源と組み合わせて加算します。順序の反転は書き込み先、波形の反転は読み出す値に作用します。</td></tr>
       <tr><td><code>main</code></td><td>出力を −1 から 1 に収めて 16 ビット整数に変換します。44 バイトのヘッダーと各フレーム 2 バイトの音声を順に書きます。</td></tr>
     </tbody>
   </table></div>
@@ -2300,6 +2474,7 @@ mod tests {
       <tr><td>譜面と繰り返し</td><td>0〜3 バイトの全トークンの解釈、反復の積のオーバーフロー、マス番号の範囲を検証します。<a href="#named-steps">A → 逆B → 休 → D</a> は総数が <code>u64</code> に収まるすべての正の周回数と任意の位置で、休符と演奏終了を区別します。</td></tr>
       <tr><td>折り返し</td><td>周期のオーバーフローと 1 マスの例外を含め、表現できる全長について両端を 1 周に 1 回ずつ通り、隣のマスへ移ることを検証します。<code>A ~B .</code> を 2 段階で折り返す例では、休符・向き・有限反復の終端も検証します。</td></tr>
       <tr><td>発音と加工</td><td>休符は発音の加工や時刻補正を消費しません。2 枝のレイヤーでは片方のゲインと反転が他方に漏れません。2 音の予約では、すべての時刻と区間境界について同時刻の順序と取り出す個数を検証します。</td></tr>
+      <tr><td><a href="#tail-rules">Step 終端と余韻</a></td><td>任意の発音時刻と終端で、制限した枝だけが期限切れになり、Natural の枝は残ることを検証します。素材・Step・フェードの長さは <code>usize</code> 全域で、再生長とフェード長を照合します。4 曲線のゲインはフェード前・両端・再生範囲外を検証し、曲線内部は実行例で確認します。</td></tr>
       <tr><td>配置と並べ替え</td><td>6・7・8・12・24 本の例で全 <code>usize</code> フレーム数に対する要素数とあふれを検証します。<a href="#layout-order">5.1 の対応表</a>を固定し、任意の 2 フレームで各値のビット列と所属フレームを保つことを確認します。LFE 2 本のうち片方を 1 に固定し、もう片方は <code>u16</code> 全域で番号の検査と対応付けを確認します。任意の配置の対応表生成までは保証しません。</td></tr>
       <tr><td>チャンネル変換</td><td>1 → 2、2 → 1、6 → 2 の各変換で長さが同じフレーム数になる条件を検証します。任意の <code>f32</code> 2 フレームを左右に複製する場合と、モノラルで 2 倍に増幅する場合は、不正値や出力のあふれで途中まで書き込まないことも検証します。</td></tr>
       <tr><td>補間と WAV</td><td>波形 <code>[0, 1]</code> の先頭 0〜2 要素で読み取り境界を確認します。第 8 章の 60〜180 BPM の全整数値で、16 分音符の位置が単調に増え、誤差が半フレーム以内に収まります。譜面の二重反転と、有限の <code>f64</code> から PCM 16 bit への変換時の符号と飽和も対象です。</td></tr>
@@ -2311,7 +2486,7 @@ mod tests {
 <pre><code id="verifyKani">cargo +stable install --locked --version '=0.69.0' kani-verifier
 cargo kani setup
 python3 verification/verify.py</code></pre></div>
-  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 15 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">配置・波形・WAV の 10 件</a>は <code>layout.rs</code> と、この HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 12 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
+  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 16 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">配置・波形・WAV の 12 件</a>は <code>layout.rs</code> と、この HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 16 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
   <p class="note">保証は各検証関数に書かれた前提と範囲に限られます。任意の長さの曲を通した <code>trace</code> 全体、任意のユーザー実装、ブラウザの再生、ファイル入出力、未実装の公開 API や DSP は含みません。既存の実行テストは、部品の接続や入出力を確かめるために残しています。</p>
   <h3>書き出した WAV 教材の動作確認</h3>
   <p>第 8 章のソースには四つのテストが含まれます。同じフォルダから実行してください。テスト時は WAV を書き込まないので、既存ファイルがある状態でも実行できます。</p>
@@ -2409,7 +2584,8 @@ python3 verification/verify.py</code></pre></div>
       <tr><td>範囲と終了</td><td>16 分割の 4..8 を 4 回鳴らし、次の列が 1 小節後に始まること。余韻、休符だけの区間、無限反復の一括出力と、空区間のエラーも確認する。</td></tr>
       <tr><td>合成と休符</td><td><a href="#wrap">片方だけを反転してから全体を反転</a>すると、その枝だけ順再生になる。休符では <code>map_hits</code> と Tone は呼ばれず、<code>None</code> 以降は生成を止める。</td></tr>
       <tr><td>折り返し</td><td>1 マスの周期は 1、2 マスは交互。<code>A ~B . D</code> は 6 マスで 1 周。内側が 6 マス × 2 周、続く列が 4 マスなら、全体の折り返しは 30 マス。端を重ねず、0 周・周期のオーバーフロー・無限列の二重反復は拒否する。</td></tr>
-      <tr><td>速度とフェード</td><td>48 kHz の 1 秒の音を 2 倍速にすると 24,000 フレームで終了。3 ms のフェードインは聴こえる順に 144 フレーム。1 音ごとに初期化し、余韻は休符でも保つ。</td></tr>
+      <tr><td>Step の終端</td><td>8,640 フレームの音に幅 6,000 のマスを指定。Natural は休符へ 2,640 フレーム続き、Cut は 6,000 から無音。Fade の 8 ms は 5,616 から 5,999 まで。短音、同長、逆再生、重ねた音、折り返し、テンポ変更、ブロック分割でも各音の期限を守る。</td></tr>
+      <tr><td>速度とフェード</td><td>48 kHz の 1 秒の音を 2 倍速にすると 24,000 フレームで終了。3 ms のフェードインは聴こえる順に 144 フレーム。1 音ごとに初期化する。</td></tr>
     </tbody>
     <tbody id="checks-3">
       <tr><th scope="rowgroup" colspan="2">03　トラックの時計と先読み<a href="#stage-3">実装計画 03 へ</a></th></tr>
@@ -2680,7 +2856,7 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     <dt>音と譜面</dt><dd><a href="#contract">Tone::trigger と Sequence::next_step</a> だけをそれぞれ必須にします。<code>tone_fn</code>、<code>generate</code>、<code>map_hits</code> を先に使えます。発音のたびに子へ設定を渡し、変更はその枝に限定します。拍をフレームへ換算する処理はエンジンに置きます。</dd>
     <dt>所有権と再実行</dt><dd>曲は登録した音と列を所有します。<code>render_bars</code>、<code>render_bars_to</code>、<code>prepare</code> は曲を消費し、状態を持つクロージャも一度だけ移します。比較用の曲は同じ素材・初期値・シードから作り直します。ミックスとステムを両方取る場合は同じ呼び出しで要求します。</dd>
     <dt>テンポの反映</dt><dd>譜面の変更は指定拍、<code>Apply::NextBar</code> は対象の次の小節頭、即時操作は次に処理できるフレームで反映します。変更前に進んだ拍の端数を保ち、未発音の拍指定だけを再計算します。秒指定、固定 BPM の別トラック、鳴っている音の速度はそのままです。</dd>
-    <dt>周回と余韻</dt><dd>既定は先頭へ戻ります。折り返しでは両端を重ねず、<a href="#loop-mode">A B C D C B</a> が 1 周です。トラックは内側の有限な演奏全体に方式を適用します。連続再生では予約と余韻を残し、一括出力は指定範囲の終端で切ります。波形の逆再生は発音ごとの指定です。</dd>
+    <dt>周回と余韻</dt><dd>既定は先頭へ戻ります。折り返しでは両端を重ねず、<a href="#loop-mode">A B C D C B</a> が 1 周です。トラックは内側の有限な演奏全体に方式を適用します。連続再生では予約と余韻を保ち、<a href="#tail-rules">Tone ごとに Step で切る指定</a>を選べます。一括出力は指定範囲の終端で切ります。波形の逆再生は発音ごとの指定です。</dd>
     <dt>出力とエラー</dt><dd>一括出力とブロック処理は同じ区間規則 <code>[start, stop)</code> を使います。出力先の不一致は書き込み前にエラーを返し、時計を進めません。発音枠が足りない場合は新しいボイスだけを見送り、発生件数を記録します。<a href="#runtime">アプリ側の処理例</a>ではエラー時に出力を無音にします。</dd>
     <dt>速度と音程</dt><dd>初版の <code>speed</code> は波形を読む速さと音程を一緒に変えます。長さを保つピッチシフトと音程を保つ時間伸縮は追加の再生処理です。未対応時は準備までにエラーを返します。単音を BPM に合わせて自動伸縮する処理は保留します。</dd>
   </dl>
@@ -2695,12 +2871,12 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     </li>
     <li id="stage-2">
       <h4>02　音とタイミングを独立に差し替える</h4>
-      <p><code>tone.rs</code> と <code>sequence.rs</code> にトレイトとクロージャの入口を置きます。Kit、重ね合わせ、ゲイン、速度、フェード、波形の反転、拍・秒・休符を追加します。単音プレーヤーでも同じボイス処理を使います。<code>pattern.rs</code> は切り出し、連結、有限回・無限の周回を扱います。列の終端を判定できない生成器は、有限区間を記録してから反転します。</p>
+      <p><code>tone.rs</code> と <code>sequence.rs</code> にトレイトとクロージャの入口を置きます。Kit、重ね合わせ、ゲイン、速度、フェード、<a href="#tail-rules">Step 終端での停止と余韻</a>、波形の反転、拍・秒・休符を追加します。単音プレーヤーでも同じボイス処理を使います。<code>pattern.rs</code> は切り出し、連結、有限回・無限の周回を扱います。列の終端を判定できない生成器は、有限区間を記録してから反転します。</p>
       <p><strong>完了</strong>　<a href="#closures">クロージャだけで 3 回ごとにアクセント</a>を付けられます。<code>A ~B . D</code> の折り返しを 2 周すると、500 ms 刻みで 6 秒、8 発音。トラック側の反復を重ねても休符と波形の向きが保たれます。<a href="#checks-2">判定項目 02</a></p>
     </li>
     <li id="stage-3">
       <h4>03　独立した時計と予約を組み合わせる</h4>
-      <p><code>transport.rs</code> は曲への追従と固定 BPM、拍子、分割、テンポの切り替えとランプを扱います。<code>schedule.rs</code> は生成番号と抽選結果を保持し、時刻補正後に並べます。03 では区間と変更時刻を直接渡して時計を検証し、04 でアプリからの操作につなぎます。交互・指定順・ランダムな音選びと、入れ子、確率、強弱、時刻のゆらぎは別々に組み合わせます。</p>
+      <p><code>transport.rs</code> は曲への追従と固定 BPM、拍子、分割、テンポの切り替えとランプを扱います。<code>schedule.rs</code> は生成番号、抽選結果、元の Step の終端を保持し、時刻補正後に並べます。03 では区間と変更時刻を直接渡して時計を検証し、04 でアプリからの操作につなぎます。交互・指定順・ランダムな音選びと、入れ子、確率、強弱、時刻のゆらぎは別々に組み合わせます。</p>
       <p><strong>完了</strong>　<a href="#tempo-boundary">先読み中のテンポ変更</a>で、前倒しした音は 95,760 で 1 回だけ鳴ります。90 BPM・3/4 固定の小節頭は 96,000、変更した曲の小節頭は 96,100 です。<a href="#checks-3">判定項目 03</a></p>
     </li>
     <li id="stage-4">
@@ -2817,11 +2993,93 @@ function notation() {
 function frame(step) {
     return Math.round(step * rate * 15 / Number($("bpm").value));
 }
+// 配置や次の発音に依存せず、この音が始まったマスの幅で決める。
+function defaultTails() {
+    return names.map(() => ({mode:"Natural", ms:8, ease:"SmoothStep"}));
+}
+let tails = defaultTails();
+function tailRust(tail) {
+    return tail.mode === "Fade" ? "Tail::Fade(ms(" + tail.ms + "), Ease::" + tail.ease + ")" : "Tail::" + tail.mode;
+}
+function voiceWindow(track, slot) {
+    const tail = tails[track];
+    const step = frame(slot + 1) - frame(slot);
+    const cut = tail.mode !== "Natural" && lengths[track] > step;
+    const frames = cut ? step : lengths[track];
+    const fade = cut && tail.mode === "Fade" ? Math.min(frames, tail.ms * rate / 1000) : 0;
+    return {frames, fade, ease:tail.ease};
+}
+function voiceGain(voice, i) {
+    const left = voice.frames - i;
+    if (left <= 0) return 0;
+    if (left > voice.fade) return 1;
+    if (left === 1) return 0;
+    if (left === voice.fade) return 1;
+    const q = (left - 1) / (voice.fade - 1);
+    const gain = voice.ease === "SmoothStep" ? q*q*(3-2*q) :
+        voice.ease === "EaseIn" ? q*(2-q) : voice.ease === "EaseOut" ? q*q : q;
+    return Math.max(0, Math.min(1, gain));
+}
+function drawTail() {
+    const track = Number($("tailTrack").value);
+    const tail = tails[track];
+    for (const button of $("tailModes").children) {
+        button.setAttribute("aria-pressed", button.dataset.tail === tail.mode);
+    }
+    $("tailFade").disabled = $("tailEase").disabled = tail.mode !== "Fade";
+    $("tailFade").value = tail.ms;
+    $("tailEase").value = tail.ease;
+    $("tailTime").value = tail.ms + " ms";
+    const voice = voiceWindow(track, 0);
+    const source = lengths[track], step = frame(1);
+    const x = i => 470 * i / Math.max(source, step);
+    const ms = n => Number((n * 1000 / rate).toFixed(2)) + " ms";
+    const start = voice.frames - voice.fade;
+    const edge = x(step);
+    $("tailBase").setAttribute("d", "M0 12H" + x(source) + "V98H600");
+    $("tailEdge").setAttribute("d", "M" + edge + " 3V108");
+    $("tailBoundary").style.left = edge / 6 + "%";
+    $("tailBoundary").textContent = "Step " + ms(step);
+    let line = "M0 12H" + x(start);
+    for (let k = 0; voice.fade && k <= 80; k++) {
+        const i = start + Math.round(k * (voice.fade - 1) / 80);
+        line += " L" + x(i) + " " + (98 - 86 * voiceGain(voice, i));
+    }
+    line += " V98H600";
+    $("tailLine").setAttribute("d", line);
+    $("tailArea").setAttribute("d", line + "H0Z");
+    const info = source <= step ? "素材が Step に収まるので、そのまま鳴ります。" :
+        voice.frames > step ? "次のマスへ " + ms(source - step) + " 続きます。" :
+        voice.fade ? ms(start) + " から " + ms(voice.fade) + " かけて消えます。" :
+        "Step の終端で切ります。波形によってはクリック音が出ます。";
+    $("tailResult").textContent = names[track] + " は " + ms(voice.frames) + " 鳴ります。" + info;
+    $("tailCode").textContent = tails.map((item, i) => {
+        const name = names[i].toLowerCase();
+        return "let " + name + " = " + name + ".tail(" + tailRust(item) + ");";
+    }).join("\n");
+    highlight($("tailCode"));
+}
+for (const button of $("tailModes").children) {
+    button.onclick = () => {
+        tails[$("tailTrack").value].mode = button.dataset.tail;
+        update();
+    };
+}
+$("tailTrack").onchange = update;
+$("tailFade").oninput = () => {
+    tails[$("tailTrack").value].ms = Number($("tailFade").value);
+    update();
+};
+$("tailEase").onchange = () => {
+    tails[$("tailTrack").value].ease = $("tailEase").value;
+    update();
+};
 function timingLog() {
     const reverse = $("reverseSteps").checked;
     const settings = $("bpm").value + " BPM ・ 順序 " + (reverse ? "逆" : "順") +
         " ・ 波形 " + ($("reversePCM").checked ? "逆" : "順");
-    $("paperSettings").textContent = $("logSettings").textContent = settings;
+    $("paperSettings").textContent = $("logSettings").textContent = settings + " ・ " +
+        tails.map((t,i) => names[i] + " " + tailRust(t).slice(6)).join(" / ");
     const rows = document.createDocumentFragment();
     let voices = [];
     for (let slot = 0; slot < 16; slot++) {
@@ -2833,7 +3091,7 @@ function timingLog() {
         patterns.forEach((p,t) => {
             if (p[i] === "x") {
                 hits.push(names[t]);
-                voices.push({name:names[t], end:start + lengths[t]});
+                voices.push({name:names[t], end:start + voiceWindow(t, slot).frames});
             }
         });
         const row = document.createElement("tr");
@@ -2846,7 +3104,9 @@ function timingLog() {
     $("log").replaceChildren(rows);
 }
 function update() {
-    if (preview === "bar") stop();
+    if (preview === "bar" || preview === "tail") stop();
+    $("tailStatus").textContent = "";
+    drawTail();
     $("soundStatus").textContent = "";
     const bpm = Number($("bpm").value);
     const n = frame(16);
@@ -2863,6 +3123,7 @@ function update() {
         .replace("BPM: usize = 120", "BPM: usize = " + bpm)
         .replace("REVERSE_STEPS: bool = false", "REVERSE_STEPS: bool = " + $("reverseSteps").checked)
         .replace("REVERSE_PCM: bool = false", "REVERSE_PCM: bool = " + $("reversePCM").checked)
+        .replace("[Tail::Natural, Tail::Natural, Tail::Natural]", "[" + tails.map(tailRust).join(", ") + "]")
         .replace(/^    "[x. ]+",$/gm, () => '    "' + grouped(patterns[index++]) + '",');
     highlight($("source"));
     notation();
@@ -2996,6 +3257,20 @@ $("cueFlip").onclick = () => { cues.reverse(); drawCues(); };
 $("cueLoop").onchange = drawCues;
 $("cueReset").onclick = () => { cues = initialCues.slice(); $("cueLoop").value = "once"; drawCues(); };
 drawCues();
+function addVoice(mix, pcm, track, slot) {
+    const offset = frame(slot);
+    const voice = voiceWindow(track, slot);
+    const count = Math.min(voice.frames, mix.length - offset);
+    for (let i = 0; i < count; i++) mix[offset+i] += pcm[i] * voiceGain(voice, i);
+}
+function mixTail() {
+    const track = Number($("tailTrack").value);
+    const pcm = drum(track);
+    if ($("reversePCM").checked) pcm.reverse();
+    const mix = new Float64Array(Math.max(frame(1), pcm.length));
+    addVoice(mix, pcm, track, 0);
+    return Float32Array.from(mix, x => x * .55);
+}
 function mixBar() {
     const mix = new Float64Array(frame(16));
     patterns.forEach((pattern,track) => {
@@ -3003,9 +3278,7 @@ function mixBar() {
         if ($("reversePCM").checked) pcm.reverse();
         Array.from(pattern).forEach((ch,i) => {
             if (ch !== "x") return;
-            const offset = frame($("reverseSteps").checked ? 15-i : i);
-            const count = Math.min(pcm.length, mix.length-offset);
-            for (let j = 0; j < count; j++) mix[offset+j] += pcm[j];
+            addVoice(mix, pcm, track, $("reverseSteps").checked ? 15-i : i);
         });
     });
     return Float32Array.from(mix, x => Math.max(-1,Math.min(x,1)) * .55);
@@ -3018,6 +3291,7 @@ function mark(step) {
 }
 const players = {
     bar: {button: $("play"), status: $("soundStatus")},
+    tail: {button: $("tailListen"), status: $("tailStatus")},
     cues: {button: $("cuePlay"), status: $("cueStatus")},
     loops: {button: $("loopPlay"), status: $("loopStatus")}
 };
@@ -3058,7 +3332,7 @@ async function play(kind = "bar") {
         if (request !== pending) return;
         status.textContent = "";
         const score = kind === "loops" ? loopScore() : null;
-        const data = score ? mixLoops(score) : kind === "cues" ? mixCues() : mixBar();
+        const data = score ? mixLoops(score) : kind === "cues" ? mixCues() : kind === "tail" ? mixTail() : mixBar();
         const buffer = audioContext.createBuffer(1, data.length, rate);
         buffer.copyToChannel(data,0);
         source = audioContext.createBufferSource();
@@ -3081,7 +3355,7 @@ async function play(kind = "bar") {
                 }
             } else if (kind === "cues") {
                 markCue(cueOrder[Math.floor(elapsed / cueLength)]);
-            } else {
+            } else if (kind === "bar") {
                 let i = 0;
                 while (i < 15 && elapsed >= frame(i+1)) i++;
                 mark($("reverseSteps").checked ? 15-i : i);
@@ -3101,12 +3375,15 @@ async function play(kind = "bar") {
     }
 }
 $("play").onclick = () => play();
+$("tailListen").onclick = () => play("tail");
 $("cuePlay").onclick = () => play("cues");
 $("loopPlay").onclick = () => play("loops");
 window.addEventListener("pagehide", stop);
 $("toLog").onclick = () => { $("trace").open = true; };
 $("reset").onclick = () => {
     patterns = defaults.slice();
+    tails = defaultTails();
+    $("tailTrack").value = "0";
     $("bpm").value = 120;
     $("reverseSteps").checked = $("reversePCM").checked = false;
     update();

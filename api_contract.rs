@@ -30,9 +30,27 @@ impl Hit {
 #[derive(Clone, Copy)]
 struct Sample(&'static str);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ease {
+    Linear,
+    SmoothStep,
+    EaseIn,
+    EaseOut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Tail {
+    Natural,
+    Cut,
+    Fade(Millis, Ease),
+}
+
 #[derive(Debug, PartialEq)]
 struct Play {
     frame: u64,
+    // 譜面上の終端（含まない）。Natural ならこの境界を越えられる。
+    step_end: u64,
+    tail: Tail,
     name: &'static str,
     level: f32,
     reversed: bool,
@@ -40,6 +58,8 @@ struct Play {
 
 struct TriggerContext<'a> {
     frame: u64,
+    step_end: u64,
+    tail: Tail,
     hit: Hit,
     gain: f32,
     reversed: bool,
@@ -58,6 +78,10 @@ impl TriggerContext<'_> {
     }
 
     fn play(&mut self, sample: &Sample) {
+        // 遅延で元のマスが終わった場合も、ほかの枝やイベントは止めない。
+        if self.tail != Tail::Natural && self.frame >= self.step_end {
+            return;
+        }
         let level = self.hit.velocity * self.gain;
         if !level.is_finite() || level < 0.0 {
             self.error.get_or_insert("invalid level");
@@ -65,6 +89,8 @@ impl TriggerContext<'_> {
         }
         self.log.push(Play {
             frame: self.frame,
+            step_end: self.step_end,
+            tail: self.tail,
             name: sample.0,
             level,
             reversed: self.reversed,
@@ -110,6 +136,14 @@ impl Tone for Box<dyn Tone + Send> {
 }
 
 trait ToneExt: Tone + Sized {
+    fn tail(mut self, tail: Tail) -> impl Tone {
+        tone_fn(move |ctx| {
+            let mut child = ctx.child();
+            child.tail = tail;
+            self.trigger(&mut child);
+        })
+    }
+
     fn gain(mut self, amount: f32) -> Result<impl Tone, &'static str> {
         if !amount.is_finite() || amount < 0.0 {
             return Err("invalid gain");
@@ -360,7 +394,7 @@ impl<T: Tone> Tone for Kit<T> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Millis(u32);
 fn ms(n: u32) -> Millis {
     Millis(n)
@@ -470,7 +504,7 @@ impl Step {
     }
 }
 
-fn ready_count(pending: &mut [(u64, Hit)], stop: u64, finished: bool) -> usize {
+fn ready_count<T>(pending: &mut [(u64, T)], stop: u64, finished: bool) -> usize {
     pending.sort_by_key(|&(frame, _)| frame);
     // None 以降は新たな候補が来ない。区間内の予約だけを時刻順に出し切る。
     if finished {
@@ -505,17 +539,20 @@ fn trace(
                 break;
             };
             let frames = step_frames(step.advance)?;
-            if let Some(event) = step.schedule(next, earliest, end, &mut shift)? {
-                pending.push(event);
+            let (step_end, next_index) = advance(next, index, frames)?;
+            if let Some((frame, hit)) = step.schedule(next, earliest, end, &mut shift)? {
+                pending.push((frame, (hit, step_end)));
             }
-            (next, index) = advance(next, index, frames)?;
+            (next, index) = (step_end, next_index);
         }
         let count = ready_count(&mut pending, stop, finished);
-        for (frame, hit) in pending.drain(..count) {
+        for (frame, (hit, step_end)) in pending.drain(..count) {
             debug_assert!(frame >= start);
             let mut error = None;
             tone.trigger(&mut TriggerContext {
                 frame,
+                step_end,
+                tail: Tail::Natural,
                 hit,
                 gain: 1.0,
                 reversed: hit.reversed,
@@ -553,9 +590,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{} ms: {} ({})", play.frame / 48, play.name, play.level);
     }
 
-    // 異種の Tone を初期化時にまとめる。加工は左の枝だけに適用。
+    // 異種の Tone を初期化時にまとめ、各音に別の終わり方を指定する。
     let [a, b] = [Sample("a").reverse().boxed(), Sample("b").boxed()];
-    let pair = a.layer(b);
+    let pair = a
+        .tail(Tail::Fade(ms(8), Ease::SmoothStep))
+        .layer(b.tail(Tail::Natural))
+        .layer(Sample("c").tail(Tail::Cut));
     let once = generate(|s| (s.index == 0).then(|| Step::hit(ms(100)))).map_hits(|mut hit| {
         hit.velocity *= 0.8;
         hit
@@ -831,18 +871,59 @@ mod tests {
             [
                 Play {
                     frame: 0,
+                    step_end: 4800,
+                    tail: Tail::Natural,
                     name: "a",
                     level: 0.4,
                     reversed: false
                 },
                 Play {
                     frame: 0,
+                    step_end: 4800,
+                    tail: Tail::Natural,
                     name: "b",
                     level: 0.8,
                     reversed: true
                 },
             ]
         );
+    }
+
+    #[test]
+    fn shifted_hits_keep_their_own_deadlines() {
+        for block in [1, 128, 10_000] {
+            let rhythm = generate(|s| match s.index {
+                0 => Some(Step::hit(ms(10))),
+                1 => Some(Step::hit(ms(20))),
+                _ => None,
+            });
+            let pair = Sample("free")
+                .tail(Tail::Natural)
+                .layer(Sample("short"))
+                .tail(Tail::Fade(ms(8), Ease::Linear));
+            // 2 音目を前倒し。1 音目はちょうど元の Step 終端まで遅らせる。
+            let log = trace(pair, rhythm, 2_000, block, 120, |t| {
+                if t == 0 {
+                    480
+                } else {
+                    -120
+                }
+            })
+            .unwrap();
+            assert_eq!(log.len(), 3);
+            assert_eq!(
+                (log[0].frame, log[0].step_end, log[0].tail),
+                (360, 1440, Tail::Natural)
+            );
+            assert_eq!(
+                (log[1].frame, log[1].step_end, log[1].tail),
+                (360, 1440, Tail::Fade(ms(8), Ease::Linear))
+            );
+            assert_eq!(
+                (log[2].frame, log[2].step_end, log[2].tail),
+                (480, 480, Tail::Natural)
+            );
+        }
     }
 
     #[test]
