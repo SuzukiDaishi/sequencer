@@ -181,32 +181,42 @@ pre.long{max-height:68vh}
 #trackClock .lane-info{text-wrap:balance}
 #trackClock .axis{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted)}
 #trackClock figcaption{border-top:1px solid var(--border);padding-top:10px}
-#channelFigure .row{align-items:end;margin:14px 0}
-#channelFigure label{display:grid;gap:4px;font-size:13px}
-#channelFigure select{max-width:100%;font-size:14px}
+#channelFigure .row{margin:14px 0;gap:7px}
+#channelFigure button{font-size:13px}
+.layout-editors{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.layout-editors label{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;font-size:13px;margin-bottom:7px}
+.layout-editors :is(select,textarea){width:100%;min-width:0;font-size:14px}
+.layout-editors textarea{field-sizing:content;min-height:4.5em;max-height:16em;border:1px solid var(--border);border-radius:6px;resize:vertical;font:14px/1.6 var(--mono);color:var(--ink);padding:8px 10px}
+#layoutError{font-weight:bold;color:var(--warm)}
 #channelFigure .probe{display:flex;flex-wrap:wrap;gap:6px;margin:5px 0 18px}
-.probe button{font:bold 14px var(--mono);padding:8px;min-width:48px}
+.probe button{position:relative;font:bold 14px var(--mono);padding:15px 8px 7px;min-width:52px}
+#channelFigure [data-index]::before{content:attr(data-index);font:10px var(--mono);position:absolute;left:4px;top:3px;opacity:.8}
 .probe button[aria-pressed=true]{background:var(--accent);color:white;border-color:var(--accent)}
-.channel-view{display:grid;grid-template-columns:1.2fr 1fr;align-items:center;gap:22px}
+.channel-view{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:center;gap:22px}
 #speakerField{position:relative;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,58px);gap:10px;padding:14px;border-radius:10px;background:#f2f6f2}
-#speakerField:before{content:"";position:absolute;inset:15% 18%;border-radius:50%;border:1px dashed #bdcec5}
-#speakerField span{position:relative;display:grid;align-content:center;text-align:center;background:white;border:1px solid #d3e1d8;color:var(--muted);font:14px/1.45 var(--mono);border-radius:7px}
+#speakerField:not(.layered):before{content:"";position:absolute;inset:15% 18%;border-radius:50%;border:1px dashed #bdcec5}
+#speakerField span{position:relative;display:grid;align-content:center;text-align:center;background:white;border:1px solid #d3e1d8;color:var(--muted);font:14px/1.4 var(--mono);border-radius:7px}
 #speakerField span.sent{background:var(--accent);color:white;border-color:var(--accent)}
 #speakerField .listener{grid-area:2/2;border:0;background:transparent;font:13px/1.5 sans-serif}
 #speakerField .listener b{font-size:18px}
 #speakerField .subwoofer{grid-area:4/1/5/4;display:block;padding:5px}
+#speakerField.layered{display:flex;flex-direction:column;gap:7px}
+#speakerField.layered div{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:5px}
+#speakerField.layered div::before{content:attr(data-tier);grid-column:1/-1;color:var(--muted);font-size:12px}
+#speakerField.layered span{overflow-wrap:anywhere;font-size:13px;padding:12px 2px 4px}
 #channelFigure figcaption{border-top:1px solid var(--border);margin-top:15px;padding-top:12px}
 #routeResult{font-weight:bold;font-size:18px;color:var(--accent)}
 #routeDetails{margin-top:6px;font-size:14px}
 #channelCounts{font:14px/1.8 var(--mono);color:var(--muted)}
 @media(max-width:670px){
-  .channel-view{grid-template-columns:1fr;gap:12px}
-  #channelFigure .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
-  #channelFigure select{padding:7px;font-size:13px}
+  .channel-view,.layout-editors{grid-template-columns:1fr;gap:8px}
+  #channelFigure .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  #channelFigure .row button{padding:6px 3px}
+  #channelFigure .probe{display:grid;grid-template-columns:repeat(auto-fit,minmax(65px,1fr))}
+  .probe button{overflow-wrap:anywhere}
   #speakerField{gap:6px;padding:9px}
-  #channelFigure .probe{display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr))}
+  #speakerField.layered div{grid-template-columns:repeat(auto-fit,minmax(58px,1fr))}
   .probe button{min-width:0}
-  #resetChannels{grid-column:1/-1}
 }
 #loopFigure .row{margin:14px 0 20px;align-items:end}
 #loopFigure label{display:grid;gap:4px;font-size:13px}
@@ -356,6 +366,8 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#flow"><span>02</span>発音までの流れ</a>
   <a href="#output" class="sub"><span>→</span>ステムと出力先</a>
   <a href="#channels" class="sub"><span>→</span>チャンネルと配置</a>
+  <a href="#layout-order" class="sub"><span>→</span>5.1 から 22.2 の定義</a>
+  <a href="#channel-routing" class="sub"><span>→</span>入出力の順序を試す</a>
   <a href="#monitor" class="sub"><span>→</span>イベントと再生状態</a>
   <a href="#patterns"><span>03</span>パターンの書き方</a>
   <a href="#named-steps" class="sub"><span>→</span>音ごとの逆再生と休み</a>
@@ -500,7 +512,7 @@ let targets = Tracks::only([bass]).with_input(key, &amp;recorded);
 let stems = song.render_bars_to(4, targets)?;</code></pre></div>
     <p>録音した 4 小節の波形を判定に使い、ベースだけを書き出します。<a href="#ducking">ダッキングの図</a>と<a href="#external-input">ライブ入力の例</a>を確認できます。</p>
   </div>
-  <p class="note">各例は独立した利用イメージです。短い例では prelude の読み込みと曲・音源の準備を省略しています。ここでは 4/4 拍子・<a href="#channels">モノラル出力</a>を既定とし、<code>?</code> を使える関数内を想定しています。動かせる教材は<a href="#contract-test">発音順の検証</a>と<a href="#example">WAV 出力</a>です。</p>
+  <p class="note">各例は独立した利用イメージです。短い例では prelude の読み込みと曲・音源の準備を省略しています。ここでは 4/4 拍子・<a href="#channels">モノラル出力</a>を既定とし、<code>?</code> を使える関数内を想定しています。動かせる教材は<a href="#layout-order">チャンネルの並べ替え</a>、<a href="#contract-test">発音順の検証</a>と<a href="#example">WAV 出力</a>です。</p>
   <div class="row noprint">
     <a class="button primary" href="#core">コアと拡張の境界 ↓</a>
     <a class="button" href="#implementation-plan">実装計画と完了条件</a>
@@ -582,6 +594,8 @@ let stems = song.render_bars_to(4, targets)?;</code></pre></div>
   <p>どちらも浮動小数点の PCM を渡します。通常は全体をミックスし、必要ならトラックごとに取り出せます。ファイル形式への変換、後段のエフェクトやデバイスへの送信はアプリ側に任せます。</p>
   <div class="api-index">
     <a href="#channels">モノラル・ステレオ・サラウンド</a>
+    <a href="#layout-order">5.1 から 22.2 と独自の配置</a>
+    <a href="#channel-routing">入出力の順序を試す</a>
     <a href="#channel-buffers">チャンネル別のバッファ配置</a>
     <a href="#track-outputs">ミックスとトラック別出力</a>
     <a href="#stem-io">ブロックとループ全体の入出力</a>
@@ -610,46 +624,95 @@ song.track(room, "x... .... .... ....")?;
 
 let lr: Vec&lt;f32&gt; = song.render_bars(1)?;
 assert_eq!(lr.len(), 96_000 * 2); // L0, R0, L1, R1, ...</code></pre></div>
-  <p><strong>チャンネル数は同時刻の値の個数、レイアウトはその順序と役割です。</strong> 同じ 6 チャンネルでも、側方のスピーカーと後方のスピーカーでは送り先が変わります。次の順序はこのライブラリ内で使う案です。</p>
+  <h4 id="layout-order">チャンネルの役割を、PCM に入っている順に書く</h4>
+  <p><strong>同じ 8 本でも、5.1.2 と 7.1 では音の行き先が違います。</strong> 逆に、5.1 の中央が 2 番目か 3 番目かという違いなら、音を混ぜずに並べ替えられます。そこで <code>Layout</code> は順序を含む配置を表し、本数はそこから計算します。<code>Layout::Stereo</code> などは、よく使う並びに付けた名前です。</p>
+  <div class="snippet"><div class="codehead"><span>Rust · 2 通りの 5.1 と独自の役割</span><button data-copy="layoutCode">コピー</button></div>
+<pre><code id="layoutCode">use Channel::*;
+
+let file = Layout::ordered([L, C, R, SL, SR, Lfe(1)])?;
+let host = Layout::Surround51Side; // L R C LFE SL SR
+let order = file.permutation_to(&amp;host)?;
+assert_eq!(order.indices(), &amp;[0, 2, 1, 5, 3, 4]);
+
+let mut out = [0.0; 6];
+order.apply(&amp;[1., 2., 3., 4., 5., 6.], &amp;mut out)?;
+assert_eq!(out, [1., 3., 2., 6., 4., 5.]);
+
+let room = Layout::ordered([L, R, Custom(42), Lfe(1), Lfe(2)])?;
+assert_eq!(room.channels(), 5);
+
+// 9.1.6 の一例。前方左右の外側に FL と FR を追加する。
+let wide = Layout::ordered([
+    L, R, C, Lfe(1), BL, BR, SL, SR, FL, FR,
+    TFL, TFR, TML, TMR, TBL, TBR,
+])?;
+assert_eq!(wide.channels(), 16);
+assert_eq!(Layout::Surround222.samples_for(128)?, 3072);</code></pre></div>
+  <p>この例の対応表は <code>出力番号 → 入力番号</code>、番号は 0 始まりです。出力の 3 番、つまり LFE は、入力の 5 番から毎フレーム取り出します。対応表は準備時に一度作り、再生中は入力と出力のスライスを渡します。役割が同じで順序だけが異なる場合に使えます。</p>
+  <p>新しい配置も <code>ordered</code> で定義できます。たとえば 9.1.6 の例では既存の役割を組み合わせています。機器固有の出力は <code>Custom(42)</code> のように両端で同じ ID を指定します。図の 64 本は表示上の上限です。Rust の型はチャンネルの本数を固定していません。</p>
+  <p><a href="./layout.rs" download="layout.rs">実行できる layout.rs を保存</a>して、<code>rustc --edition=2021 layout.rs -o layout</code>、<code>./layout</code> の順で確認できます。上の例は教材の型で動きます。曲や機器に接続する API は設計案です。</p>
   <div class="tbl"><table>
-    <thead><tr><th>配置</th><th>1 フレーム内の順序</th><th>Rust の指定</th></tr></thead>
+    <thead><tr><th>音源の呼び方</th><th>PCM の本数と役割</th><th>128 フレームの要素数</th></tr></thead>
     <tbody>
-      <tr><td>モノラル</td><td>M</td><td><code>Layout::Mono</code></td></tr>
-      <tr><td>ステレオ</td><td>L, R</td><td><code>Layout::Stereo</code></td></tr>
-      <tr><td>5.1ch 側方</td><td>L, R, C, LFE, SL, SR</td><td><code>Layout::Surround51Side</code></td></tr>
-      <tr><td>5.1ch 後方</td><td>L, R, C, LFE, BL, BR</td><td><code>Layout::Surround51Back</code></td></tr>
-      <tr><td>7.1ch</td><td>L, R, C, LFE, BL, BR, SL, SR</td><td><code>Layout::Surround71</code></td></tr>
-      <tr><td>独立した N 本</td><td>0 から N−1 まで。例は 4 本のマイク。</td><td><code>Layout::discrete(4)?</code></td></tr>
+      <tr><td>5.1</td><td>5 ＋ LFE 1 ＝ 6。側方 SL/SR と後方 BL/BR を区別。</td><td>768</td></tr>
+      <tr><td>5.2</td><td>5 ＋ 独立した LFE 2 ＝ 7。LFE1 と LFE2 を別々に保持。</td><td>896</td></tr>
+      <tr><td>5.1.2</td><td>5 ＋ LFE 1 ＋ 上層 2 ＝ 8。上層の前方と中央も別の配置。</td><td>1,024</td></tr>
+      <tr><td>7.1.4</td><td>7 ＋ LFE 1 ＋ 上層 4 ＝ 12。上層は前後に各 2 本。</td><td>1,536</td></tr>
+      <tr><td>22.2</td><td>中層 10 ＋ 上層 9 ＋ 下層 3 ＋ LFE 2 ＝ 24。</td><td>3,072</td></tr>
     </tbody>
   </table></div>
-  <p class="note">L / R は前方の左右、C は中央、SL / SR は側方、BL / BR は後方です。LFE は低域効果音用の独立した 1 チャンネルです。図では別枠で示します。スピーカーへの低域の振り分けは再生機器に任せます。</p>
+  <div class="callout"><strong>サブウーファーの台数から LFE の本数は決まりません。</strong><br>たとえば「5.2」と表示された再生機器が 5.1 の信号を受け、低域を 2 台に分配する場合、入力 PCM は 6 本です。音源が独立した低域効果音を 2 本持つ場合に <code>Layout::Surround52</code> を選びます。自動で複製・合算しません。</div>
+  <details id="layout-list">
+    <summary>プリセットの全順序と、独自の配置を定義する規則</summary>
+    <p>下表は教材での格納順です。ホストやファイルの順序が違う場合はその順序を <code>ordered</code> で宣言します。<code>LFE</code> は <code>Lfe(1)</code> を表します。</p>
+    <div class="tbl"><table>
+      <thead><tr><th>配置</th><th>入力順</th><th>Layout の定数</th></tr></thead>
+      <tbody id="layoutCatalog"></tbody>
+    </table></div>
+    <ul>
+      <li>中層は L/R が前方、C が中央、SL/SR が側方、BL/BR が後方、BC が後方中央。22.2 の FL/FR は広い前方、FLC/FRC はその内側です。</li>
+      <li>上層は TFL/TFR が前方、TML/TMR が左右の頭上、TBL/TBR が後方です。22.2 には前方中央 TFC、真上 TC、側方 TSL/TSR、後方中央 TBC もあります。下層は BFL/BFC/BFR です。</li>
+      <li>新しい役割は <code>Custom(u32)</code> に接続先と合意した ID を付けます。ID と表示名・位置の対応はアプリで保存します。LFE は 1 始まりの <code>Lfe(u16)</code>。空の列、同じ役割の重複、LFE 0 は拒否します。</li>
+      <li>役割が分からない信号や独立したマイクには <code>Layout::discrete(n)?</code> を使います。正の本数を保ち、同数の独立チャンネル間では番号で対応させます。スピーカーへの変換は明示します。</li>
+    </ul>
+    <p class="note">配置の参考は <a href="https://www.itu.int/rec/R-REC-BS.2051-3-202205-I/en">ITU-R BS.2051-3</a> の表 5・10・12 です。22.2 は System H の表 10 の順で、FC を C、SiL/SiR を SL/SR と表記しています。7.1.4 は従来の 7.1 の末尾に上層を足したライブラリ内の順です。規格ごとのラベルや角度との対応は入力時に確かめます。</p>
+  </details>
 
-  <h4 id="channel-routing">一つのチャンネルをどこへ送るか</h4>
-  <p>ステムの 1 チャンネルだけに 1.0 を入れ、ほかを 0 にしたときの出力を示します。初期値は 5.1ch の中央をステレオに送る例です。入力の C を LFE に替えると、左右への加算がなくなります。</p>
+  <h4 id="channel-routing">配置と順序を変えて送り先を確かめる</h4>
+  <p>ステムの 1 本だけに 1.0 を入れたときの出力です。まず「5.1 別順 → 5.1」を選び、C が何番に移るか見てください。名前を直接編集して独自の配置も試せます。</p>
   <figure class="sheet" id="channelFigure">
     <div class="fig">CHANNEL ROUTING &nbsp; / &nbsp; 1 フレームの信号</div>
-    <div class="row">
-      <label>ステムの配置<select id="stemLayout">
-        <option value="Mono">モノラル</option><option value="Stereo">ステレオ</option>
-        <option value="Surround51Side" selected>5.1ch 側方</option><option value="Surround51Back">5.1ch 後方</option><option value="Surround71">7.1ch</option>
-      </select></label>
-      <label>メインの配置<select id="mainLayout">
-        <option value="Mono">モノラル</option><option value="Stereo" selected>ステレオ</option>
-        <option value="Surround51Side">5.1ch 側方</option><option value="Surround51Back">5.1ch 後方</option><option value="Surround71">7.1ch</option>
-      </select></label>
+    <div class="row route-examples">
+      <button type="button" id="alternate51">5.1 別順 → 5.1</button>
+      <button type="button" id="compareEight">5.1.2 → 7.1</button>
+      <button type="button" id="show222">22.2 の配置</button>
       <button type="button" id="resetChannels">初期値に戻す</button>
     </div>
-    <div class="note" id="probeLabel">1.0 を入れるチャンネル</div>
-    <div id="probeChannels" class="probe" role="group" aria-labelledby="probeLabel"></div>
-    <div class="channel-view">
-      <div id="speakerField" aria-hidden="true"></div>
-      <div aria-live="polite" aria-atomic="true">
-        <p id="routeResult"></p>
-        <p id="routeDetails"></p>
-        <p id="channelCounts"></p>
+    <div class="layout-editors">
+      <div>
+        <label>ステムの配置<select id="stemLayout"></select></label>
+        <label>入力順<textarea rows="2" spellcheck="false" id="stemOrder"></textarea></label>
+      </div>
+      <div>
+        <label>メインの配置<select id="mainLayout"></select></label>
+        <label>出力順<textarea rows="2" spellcheck="false" id="mainOrder"></textarea></label>
       </div>
     </div>
-    <figcaption>図の上が前方です。数値はマスター 1.0 のときの振幅倍率です。選択は下の Rust 案にも反映されます。第 1 章の試聴と第 8 章の WAV 教材はモノラルのままです。</figcaption>
+    <p class="note">空白かカンマで区切ります。独自の役割は X42 など、低域効果音は LFE1、LFE2 と指定できます。PCM 内の位置は 0 始まりです。図は入出力それぞれ 64 本まで表示します。</p>
+    <p id="layoutError" role="alert"></p>
+    <div id="channelPreview">
+      <div class="note" id="probeLabel">1.0 を入れるチャンネル</div>
+      <div id="probeChannels" class="probe" role="group" aria-labelledby="probeLabel"></div>
+      <div class="channel-view">
+        <div id="speakerField" aria-hidden="true"></div>
+        <div aria-live="polite" aria-atomic="true">
+          <p id="routeResult"></p>
+          <p id="routeDetails"></p>
+          <p id="channelCounts"></p>
+        </div>
+      </div>
+    </div>
+    <figcaption>左上の番号は PCM 内の位置、倍率はマスター 1.0 のときの値です。上層や下層がある場合は役割ごとに並べ、位置の異なる音を勝手に混ぜません。図と下の Rust 案が連動します。WAV 教材はモノラルのままです。</figcaption>
   </figure>
   <div class="snippet"><div class="codehead"><span>Rust 案 · 元のステムを保ってメインに送る</span><button data-copy="routeCode">コピー</button></div>
 <pre><code id="routeCode"></code></pre></div>
@@ -906,7 +969,7 @@ process(_inputs, outputs) {
   <p>実際の <code>out.length</code> と AudioContext のレートを使います。<code>render_mono</code> は Rust の出力バッファを確保済みの Wasm メモリに置くためのアプリ側の関数です。再生中のメモリ拡張や Vec の再確保でビューが無効にならないよう、準備時に容量を確定します。複数出力では、同じ時刻に生成した各トラックを対応する出力ポートにコピーします。</p>
   <details>
     <summary>AudioWorklet でステレオやサラウンドを返す場合</summary>
-    <p>1 出力ポートの中に K チャンネルを置きます。ステレオならノード作成時の <code>outputChannelCount: [2]</code> で 1 ポートに 2 本です。<code>[1, 1]</code> は別々のモノラルポートです。接続時に合意した配置を使い、順序が違えば <code>order[出力番号]</code> に対応する Wasm 側の番号を設定します。</p>
+    <p>1 出力ポートの中に K チャンネルを置きます。ステレオならノード作成時の <code>outputChannelCount: [2]</code> で 1 ポートに 2 本です。<code>[1, 1]</code> は別々のモノラルポートです。接続時に合意した配置を使い、順序が違えば <a href="#layout-order"><code>permutation_to</code></a> が返す対応表を準備時に一度渡します。<code>order[出力番号]</code> が Wasm 側の番号です。24 本の配列を転送できても、実機での 22.2 再生にはその配置に対応した経路が必要です。</p>
     <div class="snippet"><div class="codehead"><span>JavaScript 案 · インターリーブからチャンネルごとに転送</span><button data-copy="workletChannels">コピー</button></div>
 <pre><code id="workletChannels">// order は準備時に検証済みの並べ替え。例は L, R なら [0, 1]。
 process(_inputs, outputs) {
@@ -1383,7 +1446,8 @@ let layout = match spec.channels {
 };
 let kick = Sample::interleaved(pcm, spec.sample_rate, layout)?;</code></pre></div>
   <p class="note">Hound の例はエラーを <code>Box&lt;dyn std::error::Error&gt;</code> で返す関数内の想定です。どちらのデコーダーも公開 API の必須型にはしません。</p>
-  <p>この例は通常のモノラルとステレオ用です。サラウンド WAV では、利用できる場合は WAVEFORMATEXTENSIBLE のチャンネルマスクからスピーカーと順序を読み、<a href="#channels">内部の順序</a>に並べ直します。6 本という情報だけで 5.1ch の配置を決めることはできません。マスクの欠落・不一致や、デコーダーが役割を返さない場合は明示指定を求めるか、独立した N 本として保持します。書き出し時もマスクと実データの順序を一致させます。</p>
+  <p>この例は通常のモノラルとステレオ用です。サラウンド WAV では <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ksmedia/ns-ksmedia-waveformatextensible">WAVEFORMATEXTENSIBLE</a> のチャンネルマスクで有効なビットを下位から順に読み、各位置を<a href="#layout-order">内部の役割</a>に対応させます。通常の 5.1 の前方左右は L/R です。ファイル側の略称が FL/FR でも、22.2 の広い前方を表す教材の FL/FR と取り違えないようにします。</p>
+  <p>マスクがない、本数が合わない、デコーダーが役割を返さない場合は、<code>Layout::ordered</code> で指定するか <code>discrete</code> で保持します。8 本だけでは 5.1.2 と 7.1 を識別できません。書き出し時はマスク順に並べ替えます。標準のマスクでは LFE2 や 22.2 の全位置を表せないため、配置を保存できる形式を選ぶか、明示的な変換を求めます。</p>
 
   <h3 id="tones">7.2　発音するたびに音を選ぶ</h3>
   <p>マスごとに音を指定する場合は<a href="#named-steps">名前を付けた Kit</a>を使います。ここでは合図のたびに音を選びます。休みや確率判定で見送った位置では、選択の順番を進めません。以下の配列の各要素は、事前に用意した音です。</p>
@@ -1982,7 +2046,7 @@ song.duck(bass, drums, duck)?;</code></pre></div>
   <details>
     <summary>この図の計算と処理順</summary>
     <ol>
-      <li>同じ出力フレームの各トラックを、通常の音量・オートメーションまで反映して生成します。キーの減衰前の信号から LFE を除き、残ったチャンネルの絶対値の最大に <code>key_gain</code> を掛け、判定値とします。この図では 1 倍です。</li>
+      <li>同じ出力フレームの各トラックを、通常の音量・オートメーションまで反映して生成します。キーの減衰前の信号からすべての LFE を除き、残ったチャンネルの絶対値の最大（残りがなければ 0）に <code>key_gain</code> を掛け、判定値とします。この図では 1 倍です。</li>
       <li>判定値がしきい値以上なら目標ゲインを <code>10^(−12/20) ≈ 0.251</code>、未満なら 1 とします。これは音量を一定量だけ下げる簡単な方式です。</li>
       <li>初期ゲインは 1。目標へ下がるときはアタック、上がるときはリリースの時定数 τ 秒を使います。各フレームで差の <code>1 − exp(−1 / (出力レート × τ))</code> 倍だけ目標へ近づけ、τ が 0 なら即時適用します。ブロック境界で状態を初期化しません。</li>
       <li>対象トラックの全チャンネルに同じ倍率を掛け、音像を動かさずにステムとミックスへ渡します。減衰後の音を同じフレームの判定に使わないため、登録順で結果が変わりません。キーを出力しないときも判定用の信号は生成します。</li>
@@ -2236,6 +2300,7 @@ mod tests {
       <tr><td>譜面と繰り返し</td><td>0〜3 バイトの全トークンの解釈、反復の積のオーバーフロー、マス番号の範囲を検証します。<a href="#named-steps">A → 逆B → 休 → D</a> は総数が <code>u64</code> に収まるすべての正の周回数と任意の位置で、休符と演奏終了を区別します。</td></tr>
       <tr><td>折り返し</td><td>周期のオーバーフローと 1 マスの例外を含め、表現できる全長について両端を 1 周に 1 回ずつ通り、隣のマスへ移ることを検証します。<code>A ~B .</code> を 2 段階で折り返す例では、休符・向き・有限反復の終端も検証します。</td></tr>
       <tr><td>発音と加工</td><td>休符は発音の加工や時刻補正を消費しません。2 枝のレイヤーでは片方のゲインと反転が他方に漏れません。2 音の予約では、すべての時刻と区間境界について同時刻の順序と取り出す個数を検証します。</td></tr>
+      <tr><td>配置と並べ替え</td><td>6・7・8・12・24 本の例で全 <code>usize</code> フレーム数に対する要素数とあふれを検証します。<a href="#layout-order">5.1 の対応表</a>を固定し、任意の 2 フレームで各値のビット列と所属フレームを保つことを確認します。LFE 2 本のうち片方を 1 に固定し、もう片方は <code>u16</code> 全域で番号の検査と対応付けを確認します。任意の配置の対応表生成までは保証しません。</td></tr>
       <tr><td>チャンネル変換</td><td>1 → 2、2 → 1、6 → 2 の各変換で長さが同じフレーム数になる条件を検証します。任意の <code>f32</code> 2 フレームを左右に複製する場合と、モノラルで 2 倍に増幅する場合は、不正値や出力のあふれで途中まで書き込まないことも検証します。</td></tr>
       <tr><td>補間と WAV</td><td>波形 <code>[0, 1]</code> の先頭 0〜2 要素で読み取り境界を確認します。第 8 章の 60〜180 BPM の全整数値で、16 分音符の位置が単調に増え、誤差が半フレーム以内に収まります。譜面の二重反転と、有限の <code>f64</code> から PCM 16 bit への変換時の符号と飽和も対象です。</td></tr>
     </tbody>
@@ -2246,7 +2311,7 @@ mod tests {
 <pre><code id="verifyKani">cargo +stable install --locked --version '=0.69.0' kani-verifier
 cargo kani setup
 python3 verification/verify.py</code></pre></div>
-  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 15 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">波形・WAV の 7 件</a>はこの HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 10 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
+  <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs">発音・譜面の 15 件</a>は第 7 章の <code>api_contract.rs</code> を直接呼び、<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs">配置・波形・WAV の 10 件</a>は <code>layout.rs</code> と、この HTML から取り出した Rust を呼びます。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py">実行スクリプト</a>は境界の 12 条件にも到達できることを確認します。反例が出た場合やループを最後まで展開できなかった場合は失敗します。</p>
   <p class="note">保証は各検証関数に書かれた前提と範囲に限られます。任意の長さの曲を通した <code>trace</code> 全体、任意のユーザー実装、ブラウザの再生、ファイル入出力、未実装の公開 API や DSP は含みません。既存の実行テストは、部品の接続や入出力を確かめるために残しています。</p>
   <h3>書き出した WAV 教材の動作確認</h3>
   <p>第 8 章のソースには四つのテストが含まれます。同じフォルダから実行してください。テスト時は WAV を書き込まないので、既存ファイルがある状態でも実行できます。</p>
@@ -2366,8 +2431,8 @@ python3 verification/verify.py</code></pre></div>
     <tbody id="checks-5">
       <tr><th scope="rowgroup" colspan="2">05　ステムと配置<a href="#stage-5">実装計画 05 へ</a></th></tr>
       <tr><td>トラック別出力</td><td>同じ初期状態、シード、入力 PCM から 1 周分を一括と可変長ブロックで出力し、各トラックの時刻・長さ・値が一致すること。参加ステムを出力配置に変換した和に各時刻のマスターを掛けた値がミックスと一致すること。比較は同じ係数・登録順・精度・丸め位置で行う。</td></tr>
-      <tr><td>チャンネルの順序</td><td>1 本ずつ異なる時刻に信号を入れ、各出力が変換行列の列と一致すること。5.1ch の側方と後方の取り違え、LFE だけの入力、逆相の左右、7.1ch の逆再生も検査する。</td></tr>
-      <tr><td>チャンネル数の混在</td><td>128 フレームで 1ch 入力、2ch ステム、6ch メインを同時に扱い、時計は 128 フレームだけ進む。メインを 767 要素にした場合やステムだけ 127 フレームにした場合は、全出力と時計が変わる前に拒否すること。</td></tr>
+      <tr><td>チャンネルの順序</td><td>1 本ずつ異なる時刻に信号を入れ、各出力が変換行列の列と一致すること。同じ 5.1 の別順は並べ替えで往復でき、側方と後方、5.1.2 と 7.1 は単純な並べ替えを拒否すること。5.2 の LFE1 と LFE2、LFE だけの入力、逆相の左右、7.1 の逆再生も検査する。</td></tr>
+      <tr><td>チャンネル数の混在</td><td>128 フレームで 1ch 入力、2ch ステム、6ch メインを同時に扱い、時計は 128 フレームだけ進む。7.1.4 では 1,536 要素、22.2 では 3,072 要素を同じ時間で処理する。6ch メインを 767 要素にした場合やステムだけ 127 フレームにした場合は、全出力と時計が変わる前に拒否すること。</td></tr>
       <tr><td>音量の独立性</td><td>Tone が 0.5、トラックが 0.8、マスターが 0.75 のときステムは 0.4 倍、ミックスは 0.3 倍。マスターだけを 0 にしてもステムの値は変わらない。</td></tr>
     </tbody>
     <tbody id="checks-6">
@@ -2402,7 +2467,7 @@ python3 verification/verify.py</code></pre></div>
   </ol>
   <h3>本体との境界</h3>
   <p>同じリポジトリに任意の解析クレート <code>sequencer-dsp</code> を置く案です。入力は PCM、レート、チャンネル数と配置。出力は元の音声に対するフレーム位置と推定値です。解析側からもシーケンサーの時計やトラックを要求しません。</p>
-  <p>多チャンネルの BPM 解析では、逆相の左右が相殺しないよう、各チャンネルでアタックの強さを求めてからまとめます。既定では LFE を除きます。音程推定は単音の聞こえるチャンネルを選び、無関係なマイクの信号を単純に混ぜません。解析に使った配置・順序・対象チャンネルも保存し、変更時はキャッシュを無効にします。</p>
+  <p>多チャンネルの BPM 解析では、逆相の左右が相殺しないよう、各チャンネルでアタックの強さを求めてからまとめます。既定ではすべての LFE を除き、対象がなければ候補を空にします。音程推定は単音の聞こえるチャンネルを選び、無関係なマイクの信号を単純に混ぜません。解析に使った配置・順序・対象チャンネルも保存し、変更時はキャッシュを無効にします。</p>
   <div class="tbl"><table>
     <thead><tr><th>担当</th><th>受け持つ処理</th></tr></thead>
     <tbody>
@@ -2580,7 +2645,7 @@ song.track(tone, "x... .... .... ....")?;</code></pre></div>
   <h2>実装計画と完了条件</h2>
   <p class="lead">最初の目標は、利用者が渡した 1 音を 1 小節に 2 回置き、発音位置まで正しい PCM を返すことです。そこから同じ譜面を、異なるテンポのトラックや可変長の出力にも使えるようにします。</p>
   <div class="callout"><strong>現在地　設計レビュー完了・本体の実装前</strong><br>
-    動くのはブラウザのデモ、<a href="#contract-test">発音ログ</a>、<a href="#example">WAV 教材</a>です。<a href="#formal">Kani の保証範囲</a>もこれらの Rust コードに限ります。以下のファイル名・コマンドは本体を作るときの配置と実行例です。</div>
+    動くのはブラウザのデモ、<a href="#layout-order">チャンネルの並べ替え</a>、<a href="#contract-test">発音ログ</a>、<a href="#example">WAV 教材</a>です。<a href="#formal">Kani の保証範囲</a>もこれらの Rust コードに限ります。以下のファイル名・コマンドは本体を作るときの配置と実行例です。</div>
   <h3>最初のリリースに含める範囲</h3>
   <p><strong>段階 01〜04 を初版の範囲とします。</strong> モノラルとステレオの PCM、文字列と配列の譜面、トラックごとの時計、一括と連続出力を提供します。05 と 06 で入出力と外部制御を広げます。07 の素材解析は 01 の入力形式が決まれば独立して進められます。</p>
   <ol class="flow">
@@ -2625,7 +2690,7 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
   <ol class="stages">
     <li id="stage-1">
       <h4>01　PCM から 1 小節を作る</h4>
-      <p><code>sample.rs</code> で波形・レート・配置と区間を検査し、読み取り専用の PCM を共有します。<code>grid.rs</code> で文字列と位置配列を同じマス列にします。<code>voice.rs</code> と <code>engine.rs</code> で順再生、同時発音の加算、固定テンポでの一括出力をつなぎます。まず内部で区間を描画し、04 で同じ処理を外部から呼べるようにします。</p>
+      <p><code>sample.rs</code> で波形・レート・<a href="#layout-order">役割と順序を持つ配置</a>・区間を検査し、読み取り専用の PCM を共有します。<code>grid.rs</code> で文字列と位置配列を同じマス列にします。<code>voice.rs</code> と <code>engine.rs</code> で順再生、同時発音の加算、固定テンポでの一括出力をつなぎます。まず内部で区間を描画し、04 で同じ処理を外部から呼べるようにします。</p>
       <p><strong>完了</strong>　<a href="#first-pr">最初の例</a>が通り、無音のマスには新しい音が入りません。空の素材、レート 0、範囲外の位置は処理前に原因が分かります。<a href="#checks-1">判定項目 01</a></p>
     </li>
     <li id="stage-2">
@@ -2645,7 +2710,7 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     </li>
     <li id="stage-5">
       <h4>05　トラック別の入出力とサラウンドを加える</h4>
-      <p><code>io.rs</code> と <code>mix.rs</code> に、入力トラック、ステム、メインへの参加設定、配置変換を追加します。5.1 の側方と後方、7.1、独立した複数チャンネルを区別します。<a href="#stem-io">曲の指定範囲と可変長ブロック</a>の両方で、入力と出力をフレーム数で照合します。</p>
+      <p><code>io.rs</code> と <code>mix.rs</code> に、入力トラック、ステム、メインへの参加設定、配置変換を追加します。5.1 の別順、5.2 の独立した LFE、5.1.2・7.1.4 の上層、22.2 の下層、独自の役割や独立した N 本を扱います。役割が一致する場合は準備時に並べ替え表を作り、行列が必要な変換と分けます。<a href="#stem-io">曲の指定範囲と可変長ブロック</a>の両方で、入力と出力をフレーム数で照合します。</p>
       <p><strong>完了</strong>　入力 1ch、ステム 2ch、メイン 6ch を一度に処理でき、不正な長さは書き込み前に拒否します。マスターを 0 にしてもステムは残ります。<a href="#checks-5">判定項目 05</a></p>
     </li>
     <li id="stage-6">
@@ -2671,7 +2736,7 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
 
   <h3 id="release-checks">初版を完成と判断する条件</h3>
   <ol>
-    <li><strong>実装を直接検証する。</strong> <a href="#formal">既存の Kani 検証</a>を維持し、本体を作った段階から <code>cargo kani -p sequencer</code> も CI に加えます。教材から移す <code>LoopPlan</code>、<code>window</code>、<code>scheduled_frame</code> は本体の関数に対して同じ性質を検証します。新しい時計では、予約済み・発音済みの状態遷移と区間の分割で同じ候補を二度消費しないことを優先します。</li>
+    <li><strong>実装を直接検証する。</strong> <a href="#formal">既存の Kani 検証</a>を維持し、本体を作った段階から <code>cargo kani -p sequencer</code> も CI に加えます。教材から移す <code>LoopPlan</code>、<code>window</code>、<code>scheduled_frame</code>、<code>Layout</code> は本体の実装に対して同じ性質を検証します。新しい時計では、予約済み・発音済みの状態遷移と区間の分割で同じ候補を二度消費しないことを優先します。</li>
     <li><strong>証明の範囲を残す。</strong> 整数の範囲、配列長、ループ展開数と根拠を記録し、境界の到達も確認します。反例、展開不足、未解決、対象の実行漏れが残ったら該当段階を完了にしません。教材の成功件数を本体の保証には数えません。</li>
     <li><strong>実際の利用経路をつなぐ。</strong> 01〜04 の判定項目と <code>cargo test -p sequencer --no-default-features</code> を通します。外部から使うコード例、任意のクロージャを含む演奏、実機の処理時間は個別に確認します。同じビルド・素材・初期状態・シード・操作時刻で、ブロック長だけを変えた場合の PCM と発音ログを完全一致で照合します。</li>
     <li><strong>負荷と制限を明記する。</strong> 測定した機器、レート、ブロック長、同時発音数、最大処理時間、枠不足の件数を記録します。48 kHz・256 フレームなら 1 回の期限は約 5.33 ms。対応を表明する条件で期限超過や意図しない欠落があれば、原因を直すか対応範囲を見直します。</li>
@@ -3132,92 +3197,111 @@ function setCurrent() {
         else link.removeAttribute("aria-current");
     }
 }
-// 図の数値と Rust 例は、同じ出力行 × 入力列の行列から作る。
-const layouts = {
-    Mono: ["M"],
-    Stereo: ["L", "R"],
-    Surround51Side: ["L", "R", "C", "LFE", "SL", "SR"],
-    Surround51Back: ["L", "R", "C", "LFE", "BL", "BR"],
-    Surround71: ["L", "R", "C", "LFE", "BL", "BR", "SL", "SR"]
+// 入力と出力はどちらも PCM に並んでいる順序。チャンネル数から配置を決めない。
+const layoutDefs = {
+    Mono: ["モノラル", "M"],
+    Stereo: ["ステレオ", "L R"],
+    Stereo21: ["2.1", "L R LFE"],
+    Quad: ["4.0 後方", "L R BL BR"],
+    Surround50: ["5.0 側方", "L R C SL SR"],
+    Surround51Side: ["5.1 側方", "L R C LFE SL SR"],
+    Alternate51: ["5.1 別順", "L C R SL SR LFE"],
+    Surround51Back: ["5.1 後方", "L R C LFE BL BR"],
+    Surround52: ["5.2 独立 LFE", "L R C LFE LFE2 SL SR"],
+    Surround512Front: ["5.1.2 上層前方", "L R C LFE SL SR TFL TFR"],
+    Surround512Middle: ["5.1.2 上層中央", "L R C LFE SL SR TML TMR"],
+    Surround514: ["5.1.4", "L R C LFE SL SR TFL TFR TBL TBR"],
+    Surround71: ["7.1", "L R C LFE BL BR SL SR"],
+    Surround712: ["7.1.2", "L R C LFE BL BR SL SR TML TMR"],
+    Surround714: ["7.1.4", "L R C LFE BL BR SL SR TFL TFR TBL TBR"],
+    Surround716: ["7.1.6", "L R C LFE BL BR SL SR TFL TFR TML TMR TBL TBR"],
+    Surround222: ["22.2", "FL FR C LFE BL BR FLC FRC BC LFE2 SL SR TFL TFR TFC TC TBL TBR TSL TSR TBC BFC BFL BFR"]
 };
-function routingRows(input, output) {
+const knownRoles = new Set();
+for (const [id, [label, order]] of Object.entries(layoutDefs)) {
+    order.split(" ").forEach(role => knownRoles.add(role));
+    const row = $("layoutCatalog").insertRow();
+    for (const value of [label, order, id === "Alternate51" ? "ordered で指定" : id]) {
+        row.insertCell().textContent = value;
+    }
+    for (const select of [$("stemLayout"), $("mainLayout")]) select.add(new Option(label, id));
+}
+function readLayout(side) {
+    const roles = $(side + "Order").value.toUpperCase().split(/[\s,、]+/).filter(Boolean)
+        .map(ch => ch === "LFE1" ? "LFE" : ch);
+    const label = side === "stem" ? "入力" : "出力";
+    if (!roles.length || roles.length > 64) throw Error(label + "は 1〜64 本で指定してください。");
+    const seen = new Set();
+    for (const ch of roles) {
+        const lfe = /^LFE[1-9]\d*$/.test(ch) && Number(ch.slice(3)) <= 65535;
+        const custom = /^X(0|[1-9]\d*)$/.test(ch) && Number(ch.slice(1)) <= 4294967295;
+        if (!knownRoles.has(ch) && !lfe && !custom) throw Error(label + "の役割を確認してください。独自の役割には X と番号を使います。");
+        if (seen.has(ch)) throw Error(label + "で " + ch + " が重複しています。");
+        seen.add(ch);
+    }
+    return roles;
+}
+function rustLayout(id, roles) {
+    if (id !== "Custom" && id !== "Alternate51") return "Layout::" + id;
+    const fields = roles.map(ch => {
+        if (ch.startsWith("LFE")) return "Lfe(" + (ch.slice(3) || 1) + ")";
+        if (ch.startsWith("X")) return "Custom(" + ch.slice(1) + ")";
+        return ch;
+    });
+    return "Layout::ordered([" + fields.join(", ") + "])?";
+}
+// 係数例は役割の集合が一致する場合だけ使う。未知の変換には行列を要求する。
+function routingPlan(input, output) {
+    const matches = (roles, id) => {
+        const known = layoutDefs[id][1].split(" ");
+        return roles.length === known.length && known.every(ch => roles.includes(ch));
+    };
+    const five = roles => matches(roles, "Surround51Side") || matches(roles, "Surround51Back");
+    const seven = matches(input, "Surround71");
+    const mono = matches(input, "Mono");
+    const toStereo = matches(output, "Stereo"), toMono = matches(output, "Mono");
+    const missing = input.filter(ch => !output.includes(ch));
+    const standard = !missing.length || (mono && (toStereo || output.includes("C"))) ||
+        (matches(input, "Stereo") && toMono);
+    const example = !standard && (five(input) || seven) && (toMono || toStereo || five(output));
+    if (!standard && !example) return {missing};
     const s = Math.SQRT1_2;
     function stereo(side, ch) {
         if (ch === "M" || ch === side) return 1;
         if (ch === "C") return s;
-        if (ch.length === 2 && ch.endsWith(side)) return input.length === 8 ? 0.5 : s;
+        if (["SL", "SR", "BL", "BR"].includes(ch) && ch.endsWith(side)) return seven ? 0.5 : s;
         return 0;
     }
     function gain(dest, ch) {
-        if (dest === "M") return (stereo("L", ch) + stereo("R", ch)) / 2;
-        if (output.length === 2) return stereo(dest, ch);
-        if (ch === "M") return Number(dest === "C");
-        if (output.length === 6 && dest.length === 2 && ch.length === 2) {
-            if (ch[1] !== dest[1]) return 0;
-            return input.length === 8 ? s : 1;
+        if (!missing.length) return Number(ch === dest);
+        if (toMono) return (stereo("L", ch) + stereo("R", ch)) / 2;
+        if (toStereo) return stereo(dest, ch);
+        if (mono) return Number(dest === "C");
+        if (example && dest.length === 2 && ch.length === 2) {
+            return dest[1] === ch[1] ? (seven ? s : 1) : 0;
         }
         return Number(ch === dest);
     }
-    return output.map(dest => input.map(ch => gain(dest, ch)));
+    return {rows: output.map(dest => input.map(ch => gain(dest, ch))), example};
 }
-function drawChannels(reset = false) {
-    const from = $("stemLayout").value, to = $("mainLayout").value;
-    const input = layouts[from], output = layouts[to];
-    const rows = routingRows(input, output);
-    const explicit = input.length > 2 && input.some(ch => !output.includes(ch));
-    const field = $("speakerField");
-    const positions = {L:"1/1", M:"1/2", C:"1/2", R:"1/3", SL:"2/1", SR:"2/3", BL:"3/1", BR:"3/3"};
-    const listener = document.createElement("span");
-    listener.className = "listener";
-    listener.innerHTML = "<b>↑</b>前方";
-    field.replaceChildren(listener);
-    const speakers = output.map(ch => {
-        const node = document.createElement("span");
-        if (ch === "LFE") node.className = "subwoofer";
-        else node.style.gridArea = positions[ch];
-        const name = document.createElement("b");
-        name.textContent = ch;
-        node.append(name, " ");
-        field.append(node);
-        return node;
-    });
-    const previous = reset ? "C" : $("probeChannels").querySelector('[aria-pressed="true"]')?.textContent;
-    const buttons = input.map((ch, column) => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.textContent = ch;
-        button.onclick = () => select(column);
-        return button;
-    });
-    function select(column) {
-        buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === column));
-        const routes = [];
-        speakers.forEach((speaker, i) => {
-            const gain = rows[i][column];
-            const value = Number(gain.toFixed(3));
-            speaker.lastChild.textContent = " " + value;
-            speaker.classList.toggle("sent", gain !== 0);
-            if (gain) routes.push(output[i] + " × " + value);
-        });
-        $("routeResult").textContent = input[column] + " → " + (routes.join("、") || "出力なし");
-        $("routeDetails").textContent = (explicit ? "行列を指定します。" : "標準の割り当てです。") +
-            (routes.length ? "ほかの出力への加算は 0 です。" : "この例では低域効果音をメインに加えません。");
+function channelCode(input, output, plan) {
+    const from = rustLayout($("stemLayout").value, input);
+    const to = rustLayout($("mainLayout").value, output);
+    const code = [];
+    if (from.includes("ordered") || to.includes("ordered")) code.push("use Channel::*;");
+    code.push("let src = " + from + ";", "let dst = " + to + ";");
+    if (!plan.rows) {
+        code.push("", "// 行列が必要です。出力にない役割: " + plan.missing.join(", "),
+            "// 入力を列、出力を行とする係数を決めてから接続します。");
+        return code;
     }
-    $("probeChannels").style.setProperty("--columns", input.length > 4 ? input.length / 2 : input.length);
-    $("probeChannels").replaceChildren(...buttons);
-    select(input.indexOf(previous) >= 0 ? input.indexOf(previous) : 0);
-    $("channelCounts").textContent = "128 フレームでステム " + (128 * input.length) +
-        " 個 → メイン " + (128 * output.length) + " 個の f32";
-    const code = [
-        "let sound = Sample::interleaved(pcm, 48_000, Layout::" + from + ")?;",
+    code.push("let sound = Sample::interleaved(pcm, 48_000, src.clone())?;",
         "let mut song = Sequencer::new(48_000, 120.0)?;",
-        "song.set_output_layout(Layout::" + to + ")?;",
-        'let track = song.track(sound, "x... .... .... ....")?;'
-    ];
-    if (from !== to) code.push("song.set_track_layout(track, Layout::" + from + ")?;");
-    if (explicit) {
+        "song.set_output_layout(dst)?;", 'let track = song.track(sound, "x... .... .... ....")?;',
+        "song.set_track_layout(track, src)?;");
+    if (plan.example) {
         code.push("", "// 列の順序は " + input.join(", "));
-        if (rows.some(row => row.includes(Math.SQRT1_2) || row.includes(Math.SQRT1_2 / 2))) {
+        if (plan.rows.some(row => row.includes(Math.SQRT1_2) || row.includes(Math.SQRT1_2 / 2))) {
             code.push("const S: f32 = std::f32::consts::FRAC_1_SQRT_2;");
         }
         function literal(x) {
@@ -3226,20 +3310,126 @@ function drawChannels(reset = false) {
             return Number.isInteger(x) ? x.toFixed(1) : String(x);
         }
         code.push("let matrix = Matrix::from_rows([");
-        rows.forEach((row, i) => code.push("    [" + row.map(literal).join(", ") + "], // " + output[i]));
+        plan.rows.forEach((row, i) => code.push("    [" + row.map(literal).join(", ") + "], // " + output[i]));
         code.push("])?;", "song.set_main_matrix(track, matrix)?;");
     }
     code.push("", "let result = song.render_bars_to(1, Tracks::only([track]).with_mix())?;");
-    $("routeCode").textContent = code.join("\n");
+    return code;
+}
+function speakerView(output) {
+    const field = $("speakerField");
+    const positions = {L:"1/1", M:"1/2", C:"1/2", R:"1/3", SL:"2/1", SR:"2/3", BL:"3/1", BR:"3/3"};
+    const layered = output.some(ch => !positions[ch] && ch !== "LFE") ||
+        (output.includes("M") && output.includes("C"));
+    field.replaceChildren();
+    field.classList.toggle("layered", layered);
+    const tiers = ["上層", "中層", "下層", "低域効果音", "独自"].map(label => {
+        const row = document.createElement("div");
+        row.dataset.tier = label;
+        return row;
+    });
+    if (!layered) {
+        const listener = document.createElement("span");
+        listener.className = "listener";
+        listener.innerHTML = "<b>↑</b>前方";
+        field.append(listener);
+    }
+    const speakers = output.map((ch, i) => {
+        const node = document.createElement("span");
+        node.dataset.index = i;
+        const name = document.createElement("b");
+        name.textContent = ch;
+        node.append(name, " ");
+        if (layered) {
+            const tier = ch.startsWith("T") ? 0 : ch.startsWith("BF") ? 2 :
+                ch.startsWith("LFE") ? 3 : ch.startsWith("X") ? 4 : 1;
+            tiers[tier].append(node);
+        } else {
+            if (ch === "LFE") node.className = "subwoofer";
+            else node.style.gridArea = positions[ch];
+            field.append(node);
+        }
+        return node;
+    });
+    field.append(...tiers.filter(row => row.childElementCount));
+    return speakers;
+}
+function drawChannels(preferred) {
+    for (const side of ["stem", "main"]) {
+        const id = $(side + "Layout").value;
+        if (id !== "Custom") $(side + "Order").value = layoutDefs[id][1];
+    }
+    let input, output;
+    try {
+        input = readLayout("stem");
+        output = readLayout("main");
+    } catch (error) {
+        $("layoutError").textContent = error.message;
+        $("channelPreview").hidden = true;
+        $("routeCode").textContent = "// " + error.message;
+        return;
+    }
+    $("layoutError").textContent = "";
+    $("channelPreview").hidden = false;
+    const plan = routingPlan(input, output);
+    const speakers = speakerView(output);
+    const previous = preferred || $("probeChannels").querySelector('[aria-pressed="true"]')?.textContent;
+    const buttons = input.map((ch, column) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.dataset.index = column;
+        button.textContent = ch;
+        button.onclick = () => select(column);
+        return button;
+    });
+    function select(column) {
+        buttons.forEach((button, i) => button.setAttribute("aria-pressed", i === column));
+        const routes = [];
+        speakers.forEach((speaker, i) => {
+            const gain = plan.rows?.[i][column];
+            const value = gain === undefined ? "—" : Number(gain.toFixed(3));
+            speaker.lastChild.textContent = " " + value;
+            speaker.classList.toggle("sent", !!gain);
+            if (gain) routes.push(output[i] + " × " + value);
+        });
+        $("routeResult").textContent = input[column] + " → " + (!plan.rows ? "行列が必要です" :
+            routes.join("、") || "出力なし");
+        $("routeDetails").textContent = !plan.rows
+            ? "出力に " + plan.missing.join(", ") + " がありません。変換を指定するまで全経路を保留します。"
+            : plan.example ? "係数を明示した変換例です。" :
+                input.length === output.length && input.every(ch => output.includes(ch))
+                ? "出力ごとの入力番号  [" + output.map(ch => input.indexOf(ch)).join(", ") + "]"
+                : "標準の割り当てです。ほかの出力への加算は 0 です。";
+    }
+    $("probeChannels").replaceChildren(...buttons);
+    select(Math.max(0, input.indexOf(previous)));
+    $("channelCounts").textContent = "128 フレームでステム " + (128 * input.length) +
+        " 個 → メイン " + (128 * output.length) + " 個の f32";
+    $("routeCode").textContent = channelCode(input, output, plan).join("\n");
     highlight($("routeCode"));
 }
-$("stemLayout").onchange = $("mainLayout").onchange = () => drawChannels();
-$("resetChannels").onclick = () => {
-    $("stemLayout").value = "Surround51Side";
-    $("mainLayout").value = "Stereo";
-    drawChannels(true);
-};
-drawChannels(true);
+for (const side of ["stem", "main"]) {
+    const select = $(side + "Layout");
+    select.add(new Option("手入力", "Custom"));
+    select.onchange = () => {
+        drawChannels();
+        if (select.value === "Custom") $(side + "Order").focus();
+    };
+    $(side + "Order").oninput = () => {
+        select.value = "Custom";
+        drawChannels();
+    };
+}
+function channelPair(stem, main, role) {
+    $("stemLayout").value = stem;
+    $("mainLayout").value = main;
+    drawChannels(role);
+}
+$("alternate51").onclick = () => channelPair("Alternate51", "Surround51Side", "C");
+$("compareEight").onclick = () => channelPair("Surround512Front", "Surround71", "TFL");
+$("show222").onclick = () => channelPair("Surround222", "Surround222", "LFE2");
+$("resetChannels").onclick = () => channelPair("Surround51Side", "Stereo", "C");
+$("resetChannels").onclick();
 // 曲の 4 小節（四分音符 16 拍）を同じ横幅に描き、各トラックの小節を独立に反復する。
 function drawTrackClock() {
     const songBpm = Number($("songTempo").value);

@@ -15,7 +15,8 @@
 - [パラメーターの外部公開と平滑化](https://suzukidaishi.github.io/sequencer/#params)
 - [ダッキングと外部波形の入力](https://suzukidaishi.github.io/sequencer/#ducking)
 - [ステム入出力・VST 音源・AudioWorklet](https://suzukidaishi.github.io/sequencer/#output)
-- [モノラル・ステレオ・サラウンドの信号経路を試す](https://suzukidaishi.github.io/sequencer/#channels)
+- [5.1、5.2、5.1.2、7.1.4、22.2 と独自の配置を定義する](https://suzukidaishi.github.io/sequencer/#layout-order)
+- [入力順と出力順を編集して信号経路を試す](https://suzukidaishi.github.io/sequencer/#channel-routing)
 - [イベントの受信と Tone の再生状態](https://suzukidaishi.github.io/sequencer/#monitor)
 - [将来の動的ミックスと HDR の検討](https://suzukidaishi.github.io/sequencer/#dynamic-mix)
 - [オフライン DSP・ループ探索・基準音程の推定](https://suzukidaishi.github.io/sequencer/#dsp)
@@ -46,11 +47,12 @@ cargo kani setup
 python3 verification/verify.py
 ```
 
-[発音と譜面の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs) は `api_contract.rs` を、[音声処理の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs) は HTML に埋め込んだ Rust を使います。通常の教材をコンパイルする際には Kani は不要です。
+[発音と譜面の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/contract.rs) は `api_contract.rs` を、[音声処理の検証](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/audio.rs) は [チャンネル配置の教材](./layout.rs) と HTML に埋め込んだ Rust を使います。通常の教材をコンパイルする際には Kani は不要です。
 
 - 時刻補正は `u64` の元時刻と `i64` の補正量を記号変数にし、`i128` で書いた仕様と照合します。繰り返しや先読みの境界も型の上限まで含みます。
+- 配置ごとの要素数は 6・7・8・12・24 本で計算し、オーバーフローも検証します。並べ替えは 5.1 の対応表を固定した 2 フレーム、独立した LFE の対応付けは 2 本のうち 1 本を LFE1 に固定した場合が対象です。
 - 予約の安定整列は 2 音、チャンネル変換の書き込みは 2 フレームに限定しています。実行可能な例の各検証関数に前提があり、任意長の演奏全体や公開 API 案は保証範囲に含みません。
-- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 22 件の成功と 10 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
+- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 25 件の成功と 12 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
 
 ## 教材とブラウザの動作確認
 
@@ -234,7 +236,8 @@ assert_eq!(lr.len(), 96_000 * 2);
 ```
 
 - 素材、トラック、メインの配置を分ける。ステムはトラックの配置を保つ。トラックの既定は曲の出力配置で、`song.set_track_layout(id, layout)?` で個別に指定できる。
-- 5.1ch は側方と後方の配置を区別する。7.1ch は L、R、C、LFE、BL、BR、SL、SR の順。独立した N 本には `Layout::discrete(n)?` を使う。出力にない役割をどうまとめるかは変換行列で明示する。
+- `Layout::ordered([L, C, R, SL, SR, Lfe(1)])?` で素材の順序を宣言する。5.1 の側方と後方、5.1.2 の上層前方と上層中央は区別する。5.2 は独立した LFE を 2 本持つ 7 チャンネル。7.1.4 は 12 本、22.2 は ITU-R BS.2051-3 の System H に沿った 24 本。
+- 役割が同じなら `permutation_to` で並べ替え、出力にない役割の扱いは変換行列で明示する。アプリ固有の役割には `Channel::Custom(id)`、役割を持たない N 本には `Layout::discrete(n)?` を使う。
 - 1 フレームは同時刻の全チャンネル。インターリーブの要素数はフレーム数とチャンネル数の積。128 フレームのモノラル入力、ステレオのステム、5.1ch 出力はそれぞれ 128、256、768 要素になる。時計や発音通知はチャンネル間で共有する。
 
 [第 2 章の図](https://suzukidaishi.github.io/sequencer/#channel-routing)で各入力の送り先を確認できる。行列を使って 5.1ch をステレオに変換する Rust 教材は標準ライブラリだけで動く。第 1 章の試聴と第 8 章の WAV 出力はモノラル専用。
