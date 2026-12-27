@@ -1,0 +1,46 @@
+# Sequencer での作業指針
+
+Rust の波形シーケンサーの API を設計し、実行可能な教材で使い勝手と境界条件を確かめるリポジトリ。資料と説明は日本語で書く。設計案、現在実行できる機能、形式検証で保証した範囲を区別する。
+
+## 最初に確認する場所
+
+- `README.md` に実行手順と設計資料へのリンクがある。公開資料の本文、ブラウザのデモ、ダウンロード用コードは `docs/index.html` にある。構想の補足は `docs/README.md` を参照する。
+- `docs/api_contract.rs` は単独で保存して `rustc --edition=2021` で動かす教材。48 kHz、整数ミリ秒のオフライン処理で、発音ログを返す。通常のビルドに Kani や外部クレートを要求しない。
+- 現在は Cargo プロジェクトを持たない。公開 API 案を変更するときは、利用者が書く短い例と処理の流れを先に確認する。
+
+## CodeGraph で変更範囲を調べる
+
+Claude Code のプロジェクト設定は `.mcp.json`。MCP の `codegraph_explore` に、たとえば `Who calls scheduled_frame?` と問い合わせる。CLI では次の手順を使える。
+
+```sh
+codegraph status --strict
+codegraph explore "Who calls scheduled_frame?"
+codegraph implementations Tone
+codegraph impact scheduled_frame --depth 1
+```
+
+- 初回はリポジトリのルートで `codegraph init --yes` を実行する。`.codegraph/.gitignore` は追跡されているので、ディレクトリの存在だけで初期化済みと判断しない。差分の反映は `codegraph sync`。DB、ログ、ソケットはコミットしない。
+- 検索結果から実装と検証関数を一緒に読む。CodeGraph が使えない場合や結果が不完全な場合は `git grep -n scheduled_frame -- docs verification` などで直接検索する。
+- HTML 内の Rust と JavaScript は直接確認する。`verification/verify.py` は `<code>` の ID `source`、`channelMath`、`readMono` から Rust を抽出する。ID、エスケープ、コードの配置を変えたら、抽出処理と `tests/check_docs.py`、コピー・ダウンロード機能も確認する。
+
+## 設計上の約束
+
+- `Tone` は何を発生させるか、`Sequence` は次のステップとその長さを決める。バッファの境界や先読みは `trace` 側で扱う。`tone_fn`、`generate`、`map_hits` と合成で表現できるかを先に検討する。
+- `A ~B . D` の反転はその発音だけに作用する。休符は時間を進め、発音回数を消費しない。`Some(Step::rest(...))` と列の終端 `None` を区別する。
+- 補正後の時刻で並べ、同時刻では生成順を保つ。出力区間は `[start, stop)`。曲頭より早い音は 0 に揃え、先読み幅を超える前倒しや時刻のオーバーフローはエラーにする。
+- チャンネル間で対応させるのはフレーム数。インターリーブされた値の個数はフレーム数とチャンネル数の積になる。素材の解析や BPM 推定はオフライン DSP 側の設計として扱う。
+
+## 検証の進め方
+
+1. 計算規則を変更したら、`verification/contract.rs` または `verification/audio.rs` に、実行コードを呼ぶ Kani の性質を追加・更新する。入力の前提とループ展開の根拠を明記し、境界の到達可能性も確認する。
+2. `python3 verification/verify.py` で実行する。Kani の準備は `README.md` と `.github/workflows/verify.yml` を参照。反例、未解決の判定、展開不足を区別し、検証できた範囲を報告する。件数や範囲を変えたら資料の第 9 章と `docs/README.md` も更新する。
+3. 教材の接続や表示、入出力は該当する実行テストで補う。リポジトリのルートから実行する。
+
+```sh
+workdir=$(mktemp -d)
+rustc --edition=2021 -Dwarnings --test docs/api_contract.rs -o "$workdir/checks"
+"$workdir/checks"
+python3 tests/check_docs.py -v
+```
+
+GitHub Pages の公開元は `gh-pages` ブランチのルートで、内容は `main` の `docs/` に対応する。ルートの開発者向け文書と公開資料の変更を区別する。
