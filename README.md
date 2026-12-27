@@ -35,12 +35,12 @@ cargo doc --no-deps --workspace --all-features
 
 ## ブラウザで音を作る
 
-1. [波形エディター](https://suzukidaishi.github.io/sequencer/studio/) でデモの打音か手元の音声を開きます。等分割、アタック検出、ランダム分割が使えます。波形のダブルクリックで境界を追加し、ドラッグして調整します。
+1. [波形エディター](https://suzukidaishi.github.io/sequencer/studio/) でデモの打音か手元の音声を開きます。ドラムループは「打音検出（マルチバンド）」を選び、必要なら BPM を入力して「分割する」を押します。等分割、ランダム分割、従来の簡易検出も使えます。波形のダブルクリックで境界を追加し、ドラッグして調整します。
 2. 音程・BPM・ループ候補を確認し、ゲイン、速度、フェード、正規化、逆再生を試聴します。「サンプルに登録」を押し、バンクの音名の ＋ でトラックに追加します。
 3. 「シーケンサー」で A/B の譜面を編集します。右クリックでその一音を反転し、Shift ＋ クリックで強さを変えます。「範囲を細分割」で開始 5、終了 8、分割数 7 を指定すると、16 ステップ中の 2 拍目だけが 7 連になります。編集欄は 1 始まり、Rust の範囲は 0 始まりです。
 4. 再生順と出力の長さを選びます。全体をステレオ、選んだトラックをマスター前のモノラルで WAV に保存できます。再読み込みで編集内容が消えるので、必要な音は保存してください。
 
-ファイルは端末内で処理します。Studio は 48 MB・2 分以内でブラウザがデコードできる音声を 48 kHz モノラルに変換します。バンクは 64 音・合計 4 分まで、譜面は 16 トラック・出力 1〜8 小節です。再生中の編集は Worker でループを再生成し、AudioWorklet で現在の再生位置に合わせます。非対応環境では Web Audio のループ再生を使います。
+ファイルは端末内で処理します。Studio では 48 MB・2 分以内の音声を読み込めます。打音検出用にファイルの全チャンネルを 44.1 kHz でデコードし、解析結果を編集・登録用の 48 kHz モノラル波形に対応付けます。分割数と登録数に固定上限はありません。等分・ランダム分割は元のフレーム数まで、バンクは合計 4 分まで、譜面は 16 トラック・出力 1〜8 小節です。再生中の編集は Worker でループを再生成し、AudioWorklet で現在の再生位置に合わせます。非対応環境では Web Audio のループ再生を使います。
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -49,6 +49,24 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
 ```
 
 [ローカルの Studio](http://127.0.0.1:8000/studio/) を開きます。`docs/studio/studio.wasm` はビルド済みなので、試聴だけなら最後のコマンドで起動できます。[Rust と Wasm の境界](crates/studio/src/web.rs)・[デモ用の譜面の変換](crates/studio/src/lib.rs)・[再生処理](docs/studio/player.js) を追うとデータが渡る順序を確認できます。
+
+## ドラムループから単発音を取り出す
+
+[打音検出の実装](crates/sequencer-dsp/src/drum/mod.rs) はインターリーブの PCM を借用します。解析は再生コールバックの外で一度だけ行います。
+
+```rust
+use sequencer_dsp::{Result, Wave};
+
+fn drum_pads(pcm: &[f32], rate: u32, channels: usize) -> Result<Vec<Vec<f32>>> {
+    let wave = Wave::new(pcm, rate, channels)?;
+    let slices = wave.drum_slices(Some(130.0))?; // BPM が不明なら None
+    (0..slices.hits().len()).map(|i| slices.pad(i)).collect()
+}
+```
+
+- `hits()` は切断位置 `start`、推定アタック `attack`、検出ピーク `peak`、相対スコア `score` を返します。位置はすべて元のフレーム番号です。BPM は弱音の判定だけを補助し、発音を拍に移動しません。
+- `pad(i)` は 0 始まりの打音を選び、全チャンネルを保持して両端を短くフェードします。`boundaries()` は冒頭の待ち時間も含めて先頭から末尾までを区切ります。隣り合う位置を `wave.slice(start..end)` に渡すと、フェード前の PCM を取り出せます。無音なら打音は 0 個、境界は先頭と終端だけです。
+- Studio ではファイル名から読み取った BPM を変更・消去できます。橙色の線は `needs_review()` が真の弱い候補です。「次の弱い候補」で試聴し、余韻の途中に不要な境界があれば前の区間を選んで「結合」します。「一括登録」では冒頭の待ち時間を省きます。自動フェードを外すと手動の長さに戻せます。
 
 ## ライブラリの構成
 
@@ -216,7 +234,7 @@ cargo kani setup
 python3 verification/verify.py
 ```
 
-[実行スクリプト](verification/verify.py) は [本体](crates/sequencer/src/proofs.rs) 10 件と [DSP](crates/sequencer-dsp/src/lib.rs) 1 件、到達条件 10 件を直接確認します。補正時刻とブロックの境界、反復、反転、チャンネル数、状態予約などの性質が対象です。DSP の等分割は最大 4,096 フレーム、32 分割の範囲です。`--only library` でこの部分だけ実行できます。
+[実行スクリプト](verification/verify.py) は [本体](crates/sequencer/src/proofs.rs) 10 件と [DSP](crates/sequencer-dsp/src/lib.rs) 2 件、到達条件 11 件を直接確認します。補正時刻とブロックの境界、反復、反転、チャンネル数、状態予約などの性質が対象です。DSP の等分割は最大 4,096 フレーム、32 分割の範囲です。単発音のフェードは 8〜192 kHz、32 bit で表せる正のフレーム数と区間内のアタック位置について、両端の加工域が重ならないことを確認します。打音の検出精度は形式検証の対象外です。`--only library` でこの部分だけ実行できます。
 
 さらに独立教材の [発音・譜面](verification/contract.rs) と [チャンネル配置と HTML 内の音声処理](verification/audio.rs) を検証します。各関数に前提と範囲があります。たとえば予約の安定整列は 2 音が対象です。[GitHub Actions](.github/workflows/verify.yml) も main への push とプルリクエストで同じスクリプトを実行します。
 

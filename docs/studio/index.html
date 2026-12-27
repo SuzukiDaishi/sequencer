@@ -78,6 +78,8 @@
                 <i data-i="repeat"></i>
               </button>
               <div class="mono counter" id="selection"></div>
+              <button id="prevSlice" aria-label="前の区間">‹</button>
+              <button id="nextSlice" aria-label="次の区間">›</button>
               <span class="spacer"></span>
               <button id="join" title="隣の区間と結合"><i data-i="join"></i>結合</button>
               <button id="all">全体を選択</button>
@@ -87,12 +89,25 @@
                 <label for="method">分割</label>
                 <select id="method">
                   <option value="0">等分割</option>
-                  <option value="2">アタック検出</option>
+                  <option value="2">打音検出（マルチバンド）</option>
+                  <option value="3">アタック検出（簡易）</option>
                   <option value="1">ランダム</option>
                 </select>
-                <input id="count" type="number" min="1" max="64" value="8" aria-label="分割数" />
+                <input id="count" type="number" min="1" value="8" aria-label="分割数" />
+                <label id="tempoHint" hidden>BPM
+                  <input id="sliceBpm" type="number" min="1" step="any" placeholder="任意" />
+                </label>
                 <button id="divide"><i data-i="cut"></i>分割する</button>
+                <button id="cancelDetect" hidden>解析を中止</button>
                 <label class="check"><input type="checkbox" id="snap" />ゼロクロス</label>
+              </div>
+              <p id="drumHint" class="hint" hidden>
+                BPM は弱い音の検出を補助します。ファイル名から入力した値は変更・消去できます。
+                打音の直前で全チャンネルに共通する静かな点を探します。
+              </p>
+              <div class="tools" id="drumResults" hidden>
+                <span id="hitCount" role="status"></span>
+                <button id="nextWeak">次の弱い候補</button>
               </div>
               <p class="hint">
                 波形をクリックして選択、ダブルクリックで分割。境界線をドラッグして微調整できます。
@@ -112,6 +127,9 @@
               /></label>
             </div>
             <div id="editSliders"></div>
+            <label class="check" id="fadeChoice" hidden>
+              <input id="autoFade" type="checkbox" checked />打音に合わせて自動フェード
+            </label>
             <div class="tools">
               <button aria-pressed="false" id="reverse"><i data-i="reverse"></i>逆再生</button
               ><button aria-pressed="false" id="normalize"><i data-i="normalize"></i>正規化</button>

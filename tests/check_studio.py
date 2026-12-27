@@ -126,6 +126,75 @@ class StudioTest(unittest.TestCase):
         p.click('#analyze')
         self.assertIn('120.0', p.inner_text('#analysis'))
 
+    def test_dense_divisions_and_last_pad(self):
+        p = self.page
+        self.number('#count', 128)
+        for method in ('1', '0'):
+            p.select_option('#method', method)
+            p.click('#divide')
+            self.assertIn('128 slices', p.inner_text('#meta'))
+        rect = p.locator('#wave').bounding_box()
+        p.mouse.dblclick(rect['x'] + rect['width'] * 110.5 / 128, rect['y'] + 80)
+        self.assertIn('129 slices', p.inner_text('#meta'))
+        p.click('#join')
+        self.assertIn('128 slices', p.inner_text('#meta'))
+        p.click('#bulk')
+        self.assertEqual(p.locator('.pad').count(), 136)
+        p.locator('.plus').last.click()
+        self.assertIn('Studio Break 128', p.inner_text('#trackTitle'))
+        p.select_option('#length', '1')
+        self.export('#saveStem', 1, 96000)
+        p.click('#waveTab')
+        p.click('#all')
+        self.assertGreater(max(self.export('#saveSample', 1, 96000)), 0)
+
+    def test_multiband_worker_keeps_anti_phase_hits_and_skips_lead(self):
+        p = self.page
+        # 最初の69打はモノラル化すると消える。最後の1打は書き出しでも確認する。
+        gap = 3528
+        pcm = array('h', [0]) * (71 * gap * 2)
+        for i in range(1, 71):
+            pcm[i * gap * 2] = 24000
+            pcm[i * gap * 2 + 1] = -24000 if i < 70 else 24000
+        buf = BytesIO()
+        with wave.open(buf, 'wb') as f:
+            f.setparams((2, 2, 44100, 0, 'NONE', ''))
+            f.writeframes(pcm.tobytes())
+        p.set_input_files('#file', {'name': 'hits_125.wav', 'mimeType': 'audio/wav',
+                                    'buffer': buf.getvalue()})
+        p.wait_for_function("document.getElementById('filename').textContent === 'hits_125.wav'")
+        p.select_option('#method', '2')
+        self.assertEqual(p.input_value('#sliceBpm'), '125')
+        p.click('#divide')
+        p.wait_for_selector('#drumResults:visible')
+        self.assertIn('70 打音', p.inner_text('#hitCount'))
+        self.assertIn('71 slices', p.inner_text('#meta'))
+        self.assertIn('02 / 71', p.inner_text('#selection'))
+        self.assertTrue(p.is_disabled('#fadeIn'))
+        p.uncheck('#autoFade')
+        self.assertTrue(p.is_enabled('#fadeIn'))
+        p.check('#autoFade')
+        p.click('#nextSlice')
+        self.assertIn('03 / 71', p.inner_text('#selection'))
+        p.click('#bulk')
+        self.assertEqual(p.locator('.pad').count(), 78)
+        p.locator('.plus').last.click()
+        p.select_option('#length', '1')
+        self.assertGreater(max(self.export('#saveStem', 1, 96000)), 5000)
+
+    def test_simple_detector_has_no_cutoff(self):
+        p = self.page
+        cuts = p.evaluate("""async () => {
+            const { load } = await import('./bridge.js');
+            const { w, input, output } = await load();
+            const pcm = new Float32Array(4800 * 80);
+            for(let i = 0; i < pcm.length; i += 4800) pcm[i] = 1;
+            input(pcm);
+            if (!w.divide(3, 0, 0)) throw Error('division');
+            return Array.from(output());
+        }""")
+        self.assertEqual(cuts, list(range(0, 4800 * 80 + 1, 4800)))
+
     def test_piano_roll_and_worklet(self):
         p = self.page
         p.click('#seqTab')

@@ -1,7 +1,7 @@
 //! Wasm 側の作業領域。JS は入力ポインタ取得直後に書き込み、
 //! 出力は次の呼び出し前にコピーする。Rust 側で任意アドレスを逆参照しない。
 use super::*;
-use sequencer_dsp::{Edit, Wave};
+use sequencer_dsp::{fade_drum_pad, Edit, Wave};
 use std::cell::RefCell;
 
 #[derive(Default)]
@@ -52,20 +52,33 @@ pub extern "C" fn cut(
     fade_in: usize,
     fade_out: usize,
     speed: f64,
+    lead_plus_one: usize,
 ) -> bool {
     app(|a| {
-        let result = Wave::new(&a.input, RATE, 1)
-            .and_then(|w| w.slice(start..stop))
-            .and_then(|w| {
-                w.edit(&Edit {
-                    gain,
-                    reverse: rev != 0,
-                    normalize: norm != 0,
-                    fade_in,
-                    fade_out,
-                    speed,
-                })
-            });
+        // 一括登録で毎回素材全体を走査しない。自動フェードは反転や速度変更の前に行う。
+        let Some(src) = a.input.get(start..stop) else {
+            return false;
+        };
+        let mut pad;
+        let samples = if let Some(lead) = lead_plus_one.checked_sub(1) {
+            pad = src.to_vec();
+            if fade_drum_pad(&mut pad, RATE, 1, lead).is_err() {
+                return false;
+            }
+            &pad[..]
+        } else {
+            src
+        };
+        let result = Wave::new(samples, RATE, 1).and_then(|w| {
+            w.edit(&Edit {
+                gain,
+                reverse: rev != 0,
+                normalize: norm != 0,
+                fade_in,
+                fade_out,
+                speed,
+            })
+        });
         if let Ok(out) = result {
             a.out = out;
             true
@@ -83,14 +96,15 @@ pub extern "C" fn divide(mode: u32, count: usize, seed: u32) -> bool {
         let result = match mode {
             0 => w.equal(count),
             1 => w.random(count, seed as u64),
-            _ => {
+            2 => w.drum_slices(None).map(|s| s.boundaries()),
+            3 => {
                 let mut v = w.onsets(0.68, 2400);
                 v.retain(|&i| i > 0);
-                v.truncate(63);
                 v.insert(0, 0);
                 v.push(w.frames());
                 Ok(v)
             }
+            _ => return false,
         };
         if let Ok(cuts) = result {
             a.out = cuts.into_iter().map(|x| x as f32).collect();
@@ -100,11 +114,42 @@ pub extern "C" fn divide(mode: u32, count: usize, seed: u32) -> bool {
         }
     })
 }
+
+/// 解析 Worker 用。インターリーブのまま受け、打音ごとに切断点・アタック・
+/// 検出ピーク・スコア・弱音フラグを返す。BPM が 0 のときは拍の補助を使わない。
+#[no_mangle]
+pub extern "C" fn detect(rate: u32, channels: usize, bpm: f64) -> bool {
+    app(|a| {
+        let Ok(slices) = Wave::new(&a.input, rate, channels)
+            .and_then(|w| w.drum_slices((bpm != 0.).then_some(bpm)))
+        else {
+            return false;
+        };
+        a.out.clear();
+        for hit in slices.hits() {
+            a.out.extend_from_slice(&[
+                hit.start as f32,
+                hit.attack as f32,
+                hit.peak as f32,
+                hit.score as f32,
+                hit.needs_review() as u8 as f32,
+            ]);
+        }
+        true
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn snap(at: usize) -> usize {
     app(|a| {
-        Wave::new(&a.input, RATE, 1)
-            .and_then(|w| w.zero_crossing(at, 240))
+        let lo = at.saturating_sub(241);
+        let hi = at.saturating_add(241).min(a.input.len());
+        let Some(region) = a.input.get(lo..hi) else {
+            return at;
+        };
+        Wave::new(region, RATE, 1)
+            .and_then(|w| w.zero_crossing(at - lo, 240))
+            .map(|i| i + lo)
             .unwrap_or(at)
     })
 }

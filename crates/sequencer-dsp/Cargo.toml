@@ -6,3 +6,6 @@ repository.workspace = true
 
 [lints]
 workspace = true
+
+[dependencies]
+realfft = { version = "3.5", default-features = false }

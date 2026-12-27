@@ -12,7 +12,7 @@ function boot(api) {
   const pads = ["Kick", "Snare", "Closed Hat", "Open Hat", "Clap", "Rim", "Tom", "Bell"].map(
     (name, i) => ({ name, samples: stock(i) }),
   );
-  const seq = sequencer(pads, api);
+  const seq = sequencer(pads, { ...api, wav: encode });
   function tab(wave) {
     silence();
     seq.stop();
@@ -67,7 +67,7 @@ function boot(api) {
   function bank() {
     mini.disconnect();
     $("pads").replaceChildren();
-    $("padCount").textContent = pads.length + " / 64";
+    $("padCount").textContent = pads.length + " 音";
     pads.forEach(({ name, samples }, i) => {
       const pad = el($("pads"), "div", "pad");
       pad.style.setProperty("--color", colors[i % 8]);
@@ -82,7 +82,10 @@ function boot(api) {
         name + " を試聴",
         "sound",
       );
-      el(button, "b", "", name);
+      const label = el(button, "b");
+      const suffix = name.match(/ (\d{2,})$/);
+      el(label, "span", "padName", suffix ? name.slice(0, suffix.index) : name);
+      if (suffix) el(label, "span", "padNumber", suffix[1]);
       const c = el(button, "canvas");
       c.pcm = samples;
       c.color = colors[i % 8];
@@ -109,6 +112,9 @@ function boot(api) {
     });
   }
   let data,
+    sourceFile,
+    detector,
+    hits,
     cuts,
     index,
     first,
@@ -145,7 +151,7 @@ function boot(api) {
     peaks(ctx, data, width, mid, (height - top) * 0.46, "#a99bfa", [first, last]);
     for (let i = 0; i < cuts.length - 1; i++) {
       const x = xAt(cuts[i]);
-      ctx.fillStyle = "#ffffff42";
+      ctx.fillStyle = hits?.get(cuts[i])?.weak ? "#ffc781" : "#ffffff42";
       ctx.fillRect(x, top, 1, height - top);
       if (xAt(cuts[i + 1] - cuts[i]) > 30) {
         ctx.fillStyle = i === index ? "#7ee8c6" : "#999db2";
@@ -177,6 +183,18 @@ function boot(api) {
       ((last - first) / rate).toFixed(3) +
       " s";
     $("join").disabled = index < 0 || cuts.length <= 2;
+    $("prevSlice").disabled = index <= 0;
+    $("nextSlice").disabled = index >= cuts.length - 2;
+    $("drumResults").hidden = !hits;
+    $("fadeChoice").hidden = !hits?.size;
+    $("fadeIn").disabled = $("fadeOut").disabled = !!hits?.size && $("autoFade").checked;
+    if (hits) {
+      const weak = Array.from(hits.values()).filter((hit) => hit.weak).length;
+      $("nextWeak").disabled = !weak;
+      $("hitCount").textContent = hits.size + " 打音　弱い候補 " + weak +
+        (hasLead() ? "　冒頭の待ち時間は一括登録から除外" : "");
+      if (index >= 0 && hits.get(cuts[index])?.weak) $("selection").textContent += "　弱い候補";
+    }
     $("meta").textContent =
       (data.length / rate).toFixed(3) + " s  ·  48 kHz  ·  MONO  ·  " + (cuts.length - 1) + " slices";
     draw();
@@ -195,7 +213,12 @@ function boot(api) {
     return clamp(Math.round(((event.clientX - rect.left) / rect.width) * data.length), 0, data.length);
   }
   function nearby(frame) {
-    return cuts.findIndex((v, i) => i > 0 && i < cuts.length - 1 && Math.abs(xAt(v - frame)) <= 7);
+    // 密集していても区間の中央をクリックすれば選択できるようにする。
+    return cuts.findIndex((v, i) => {
+      if (i === 0 || i === cuts.length - 1) return false;
+      const gap = Math.min(v - cuts[i - 1], cuts[i + 1] - v);
+      return Math.abs(xAt(v - frame)) <= Math.min(7, xAt(gap) / 4);
+    });
   }
   function snap(n) {
     return $("snap").checked ? w.snap(n) : n;
@@ -213,7 +236,13 @@ function boot(api) {
       wave.style.cursor = nearby(frame) >= 0 ? "ew-resize" : "crosshair";
       return;
     }
+    cancelDetect();
+    const old = cuts[drag];
     cuts[drag] = clamp(snap(frame), cuts[drag - 1] + 1, cuts[drag + 1] - 1);
+    if (hits?.has(old)) {
+      hits.set(cuts[drag], hits.get(old));
+      if (old !== cuts[drag]) hits.delete(old);
+    }
     choose(index);
   };
   wave.onlostpointercapture = wave.onpointercancel = () => {
@@ -221,8 +250,8 @@ function boot(api) {
   };
   wave.ondblclick = (e) => {
     const at = snap(point(e));
-    if (cuts.length > 64) return tell("分割は64区間までです", true);
     if (cuts.includes(at)) return;
+    cancelDetect();
     const i = cuts.findIndex((v) => v > at);
     cuts.splice(i, 0, at);
     choose(i);
@@ -236,15 +265,91 @@ function boot(api) {
     sync();
   };
   $("join").onclick = () => {
+    cancelDetect();
     const i = Math.min(index + 1, cuts.length - 2);
+    const hit = hits?.get(cuts[i]);
+    if (hit && i === 1 && hasLead()) hits.set(0, hit);
+    hits?.delete(cuts[i]);
     cuts.splice(i, 1);
     choose(i - 1);
   };
   $("all").onclick = () => choose(-1);
-  $("method").onchange = () => ($("count").disabled = $("method").value === "2");
+  $("prevSlice").onclick = () => choose(index - 1);
+  $("nextSlice").onclick = () => choose(index + 1);
+  $("nextWeak").onclick = () => {
+    for (let j = 1; j < cuts.length; j++) {
+      const i = (index + j) % (cuts.length - 1);
+      if (hits?.get(cuts[i])?.weak) return choose(i);
+    }
+  };
+  function hasLead() {
+    return hits?.size && !hits.has(0) && hits.has(cuts[1]);
+  }
+  function cancelDetect() {
+    if (!detector) return;
+    detector?.terminate();
+    detector = null;
+    $("divide").disabled = false;
+    $("cancelDetect").hidden = true;
+  }
+  $("sliceBpm").oninput = cancelDetect;
+  $("cancelDetect").onclick = () => {
+    cancelDetect();
+    tell("解析を中止しました");
+  };
+  $("method").onchange = () => {
+    cancelDetect();
+    const method = +$("method").value;
+    $("count").disabled = method >= 2;
+    $("count").hidden = method === 2;
+    $("tempoHint").hidden = $("drumHint").hidden = method !== 2;
+  };
+  async function detect() {
+    const bpm = +$("sliceBpm").value;
+    if (!$("sliceBpm").checkValidity()) return $("sliceBpm").reportValidity();
+    const worker = new Worker(new URL("./detect.js", import.meta.url), { type: "module" });
+    detector = worker;
+    $("divide").disabled = true;
+    $("cancelDetect").hidden = false;
+    tell("打音を解析しています…");
+    function failed(error) {
+      if (worker !== detector) return;
+      cancelDetect();
+      tell(error, true);
+    }
+    worker.onerror = () => failed("打音を解析できませんでした");
+    worker.onmessage = ({ data: result }) => {
+      if (worker !== detector) return;
+      if (result.error) return failed(result.error);
+      cancelDetect();
+      hits = new Map(result.hits.map((hit) => [hit.start, hit]));
+      cuts = [0, ...Array.from(hits.keys()).filter((n) => n > 0), data.length];
+      choose(hasLead() ? 1 : 0);
+      tell(hits.size ? hits.size + " 個の打音を検出しました" : "打音が見つかりませんでした");
+    };
+    try {
+      // 編集用のモノラルとは別に、元ファイルから全チャンネルを解析する。
+      let channels, sampleRate;
+      if (sourceFile) {
+        const ctx = new OfflineAudioContext(1, 1, 44100);
+        const audio = await ctx.decodeAudioData(await sourceFile.arrayBuffer());
+        if (worker !== detector) return;
+        sampleRate = audio.sampleRate;
+        channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i).slice());
+      } else {
+        sampleRate = rate;
+        channels = [data.slice()];
+      }
+      worker.postMessage({ channels, sampleRate, bpm }, channels.map((c) => c.buffer));
+    } catch {
+      failed("解析用の波形を取得できませんでした");
+    }
+  }
   function divide(mode, n) {
+    if (mode === 2) return detect();
     if (!w.divide(mode, n, Math.floor(Math.random() * 4294967296)))
       return tell("素材よりも分割数が多すぎます", true);
+    hits = null;
     cuts = Array.from(output());
     if ($("snap").checked)
       for (let i = 1; i < cuts.length - 1; i++)
@@ -252,7 +357,8 @@ function boot(api) {
     choose(0);
   }
   $("divide").onclick = () => {
-    $("count").value = clamp(Math.round(+$("count").value), 1, 64);
+    if (!$("count").disabled && (!$("count").value || !$("count").checkValidity()))
+      return tell("分割数は素材のフレーム数以下の正の整数にしてください", true);
     divide(+$("method").value, +$("count").value);
   };
   $("analyze").onclick = () => {
@@ -290,6 +396,10 @@ function boot(api) {
     ["fadeIn", "フェードイン", 0, 250, 1, 2, " ms"],
     ["fadeOut", "フェードアウト", 0, 250, 1, 8, " ms"],
   ];
+  $("autoFade").onchange = () => {
+    silence();
+    sync();
+  };
   for (const cfg of edits) slider($("editSliders"), cfg[1], cfg[0], ...cfg.slice(2), silence);
   for (const key of ["reverse", "normalize", "repeat"])
     $(key).onclick = () => {
@@ -298,6 +408,7 @@ function boot(api) {
     };
   function reset() {
     silence();
+    $("autoFade").checked = true;
     for (const [k, , , , , v] of edits) {
       $(k).value = v;
       $(k).refresh();
@@ -310,6 +421,8 @@ function boot(api) {
     choose(index);
   };
   function processed(a = first, b = last) {
+    const auto = hits?.size && $("autoFade").checked;
+    const lead = Math.max(0, (hits?.get(a)?.attack ?? a) - a);
     if (
       !w.cut(
         a,
@@ -317,9 +430,10 @@ function boot(api) {
         $("gain").value / 100,
         +pressed("reverse"),
         +pressed("normalize"),
-        $("fadeIn").value * 48,
-        $("fadeOut").value * 48,
+        auto ? 0 : $("fadeIn").value * 48,
+        auto ? 0 : $("fadeOut").value * 48,
         +$("rate").value,
+        auto ? lead + 1 : 0,
       )
     )
       throw Error("選択範囲を確認してください");
@@ -333,27 +447,31 @@ function boot(api) {
         xAt(first + (last - first) * (pressed("reverse") ? 1 - phase : phase)) + "px";
     });
   };
-  function save(samples, channels, name) {
+  // WAV エンコードも同じ Wasm の入力領域を使う。曲やステムの保存後も編集を続けられるように戻す。
+  function encode(samples, channels) {
     try {
-      download(api.wav(samples, channels), name + ".wav");
+      return api.wav(samples, channels);
     } finally {
       input(data);
     }
   }
-  $("saveSample").onclick = () => save(processed(), 1, $("name").value || "sample");
+  $("saveSample").onclick = () => download(encode(processed(), 1), ($("name").value || "sample") + ".wav");
   function register(all) {
-    const count = all ? cuts.length - 1 : 1;
-    if (pads.length + count > 64) return tell("サンプルは64個まで登録できます", true);
-    const size =
-      pads.reduce((n, p) => n + p.samples.length, 0) +
-      (all ? data.length : last - first) / +$("rate").value;
+    const from = all && hasLead() ? 1 : 0;
+    const count = all ? cuts.length - 1 - from : 1;
+    const speed = +$("rate").value;
+    let size = pads.reduce((n, p) => n + p.samples.length, 0);
+    if (all) {
+      for (let i = from; i < cuts.length - 1; i++)
+        size += Math.ceil((cuts[i + 1] - cuts[i]) / speed);
+    } else size += Math.ceil((last - first) / speed);
     if (size > rate * 240) return tell("登録できる長さは合計4分までです", true);
     const name = $("name").value.trim() || "Sample";
     if (all)
       for (let i = 0; i < count; i++)
         pads.push({
-          name: name.replace(/ \d\d$/, "") + " " + num(i + 1),
-          samples: processed(cuts[i], cuts[i + 1]),
+          name: name.replace(/ \d{2,}$/, "") + " " + num(i + 1),
+          samples: processed(cuts[from + i], cuts[from + i + 1]),
         });
     else pads.push({ name, samples: processed() });
     bank();
@@ -363,7 +481,14 @@ function boot(api) {
   }
   $("register").onclick = () => register(false);
   $("bulk").onclick = () => register(true);
-  function use(samples, name, precut) {
+  function use(samples, name, precut, file = null) {
+    cancelDetect();
+    drag = -1;
+    sourceFile = file;
+    hits = null;
+    $("count").max = samples.length;
+    const hint = name.match(/(?:^|[_ -])([6-9]\d|1\d\d|2[0-3]\d|240)(?:bpm)?(?=[_ .-]|$)/i);
+    $("sliceBpm").value = precut ? 120 : (hint?.[1] ?? "");
     filename = name;
     $("filename").textContent = filename;
     data = samples;
@@ -376,6 +501,7 @@ function boot(api) {
   let fileId = 0;
   async function open(file) {
     if (!file) return;
+    cancelDetect();
     const id = ++fileId;
     if (file.size > 48 * 1024 * 1024) return tell("48 MB 以下の音声を選んでください", true);
     try {
@@ -390,7 +516,7 @@ function boot(api) {
         const pcm = sound.getChannelData(ch);
         for (let i = 0; i < mono.length; i++) mono[i] += pcm[i] / sound.numberOfChannels;
       }
-      use(mono, file.name, false);
+      use(mono, file.name, false, file);
       tell("読み込みました。分割方法を選んでください。");
     } catch {
       tell("音声を開けませんでした。PCM WAV などをお試しください。", true);

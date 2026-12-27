@@ -2705,8 +2705,8 @@ mod tests {
   <span class="chapter">09 &nbsp; / &nbsp; VERIFICATION</span>
   <h2>動作を確かめる</h2>
   <h3 id="formal">Kani で Rust の処理を形式検証する</h3>
-  <div class="callout"><strong>ライブラリを直接検証する 11 件と、教材の 30 件を分けて検査します。</strong>
-    <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/sequencer/src/proofs.rs">本体の 10 件</a>は、時刻補正、出力境界、反転、チャンネル数、反復長、折り返し、休符、遷移の予約・取り消し・終了時刻を対象にしています。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/sequencer-dsp/src/lib.rs">DSP の 1 件</a>は 1〜4,096 フレーム、1〜32 分割かつ分割数がフレーム数以下で、隣接する区間の境界と全体の両端を確認します。ライブラリで到達条件 10 件、教材で 18 件を確認します。</p>
+  <div class="callout"><strong>ライブラリを直接検証する 12 件と、教材の 30 件を分けて検査します。</strong>
+    <p><a href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/sequencer/src/proofs.rs">本体の 10 件</a>は、時刻補正、出力境界、反転、チャンネル数、反復長、折り返し、休符、遷移の予約・取り消し・終了時刻を対象にしています。<a href="https://github.com/SuzukiDaishi/sequencer/blob/main/crates/sequencer-dsp/src/lib.rs">DSP の 2 件</a>では、等分割の境界（1〜4,096 フレーム、最大 32 分割）と、単発音の自動フェードが重ならず中央を保つこと（8〜192 kHz、正の 32 bit フレーム数、アタック位置は区間内）を確認します。打音を正しく検出できたかは別途試聴で評価します。ライブラリで到達条件 11 件、教材で 18 件を確認します。</p>
     <p>次の表は独立教材の検証範囲です。ライブラリのみを検証するコマンドは <code>python3 verification/verify.py --only library</code> です。</p>
   </div>
   <p>発音の補正量が最小の <code>i64::MIN</code> だったら、時刻の計算は安全でしょうか。<a href="https://model-checking.github.io/kani/">Kani</a> は変数を記号として扱い、指定した範囲内で条件を破る入力が存在するかを調べます。この例では、符号付き 128 ビット整数で書いた仕様と <code>scheduled_frame</code> の結果を比較します。</p>
@@ -2910,6 +2910,34 @@ python3 verification/verify.py</code></pre></div>
   </table></div>
   <h3 id="slicing">10.1　音の開始点と、実際に切る位置を分ける</h3>
   <p>強い打音が検出された時点から再生すると、すでに立ち上がりの一部を失っていることがあります。まず「音が変わった場所」を見つけ、そこから少し前に戻って切り出し位置を探します。</p>
+  <h4>ドラムループを分割する</h4>
+  <p><a href="./studio/">Studio の波形エディター</a>で「打音検出（マルチバンド）」を選びます。ファイル名から推測した BPM は修正・消去できます。「分割する」を押すと専用の Worker で解析します。分割数や登録数に 64 個の上限はありません。冒頭の待ち時間は波形上に残り、一括登録からは外れます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 実装 · 切断点とパッドを取り出す</span><button data-copy="drumSlicesCode">コピー</button></div>
+  <pre><code id="drumSlicesCode">use sequencer_dsp::{Result, Wave};
+
+fn inspect(pcm: &amp;[f32], rate: u32, channels: usize) -&gt; Result&lt;()&gt; {
+    let wave = Wave::new(pcm, rate, channels)?;
+    let slices = wave.drum_slices(Some(130.0))?; // 不明なら None
+    for (i, hit) in slices.hits().iter().enumerate() {
+        let pad = slices.pad(i)?;
+        println!("{}  start={}  attack={}  frames={}  review={}",
+            i, hit.start, hit.attack, pad.len() / channels, hit.needs_review());
+    }
+    for pair in slices.boundaries().windows(2) {
+        let original = wave.slice(pair[0]..pair[1])?;
+        // 未加工の区間を原音の順序で参照できる
+        assert!(original.frames() &gt; 0);
+    }
+    Ok(())
+}</code></pre></div>
+  <ol>
+    <li>各チャンネルのスペクトルを求めてパワーを平均します。44.1 kHz では 512 と 1,536 フレームの窓を約 1 ms ずつ進めます。6 帯域でスペクトルと振幅の増加を評価し、約 50 ms 以内の山をまとめます。</li>
+    <li>検出ピーク <code>peak</code> 付近の包絡から立ち上がり <code>attack</code> を推定し、その直前で全チャンネルの振幅が小さい位置 <code>start</code> を選びます。BPM は弱い候補の判定だけを補助し、演奏のタイミングを保ちます。</li>
+    <li>橙色の境界は検出スコアが 0.18 未満の候補です。「次の弱い候補」で移動し、試聴して確認します。誤って区切った余韻は、境界の左側を選んで「結合」すると戻せます。</li>
+    <li>単発音にはサイン二乗のフェードをかけます。先頭はアタックまでの余白に合わせて最大 3 ms、末尾は最大 4 ms。両端とも区間の 1/4 までです。Studio の自動フェードをオフにすると長さを手動調整できます。</li>
+  </ol>
+  <p class="note">Rust API は入力のチャンネル数とレート（8〜192 kHz）を保ちます。Studio ではファイルを 44.1 kHz の全チャンネルで解析し、切断点を 48 kHz のモノラル編集波形に移します。左右の逆相信号は解析で拾えても、モノラルでの再生時には打ち消し合う場合があります。</p>
+  <h4>分割方法の選び方と拡張案</h4>
   <div class="tbl"><table>
     <thead><tr><th>方法</th><th>使いどころと処理</th></tr></thead>
     <tbody>

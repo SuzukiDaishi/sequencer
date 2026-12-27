@@ -1,6 +1,8 @@
 //! 読み込み済みのインターリーブ PCM をオフラインで解析・加工する。
 //! 返す位置と範囲はすべて元の波形上のフレーム単位（終端を含まない）。
 #![forbid(unsafe_code)]
+mod drum;
+pub use drum::{fade_drum_pad, DrumHit, DrumSlices};
 use std::ops::Range;
 pub type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Debug, Clone, Copy)]
@@ -346,6 +348,22 @@ fn boundary(frames: usize, i: usize, count: usize) -> usize {
 #[cfg(kani)]
 mod proofs {
     use super::*;
+    #[kani::proof]
+    fn drum_fades_leave_the_middle_intact() {
+        // 32 bit フレーム数の単発区間。ループを含まない実際の長さ計算を検証する。
+        let (frames, rate, lead): (u32, u32, u32) = kani::any();
+        kani::assume(frames > 0 && lead < frames && (8000..=192000).contains(&rate));
+        let n = frames as usize;
+        let (start, end) = drum::fade_lengths(n, rate, lead as usize);
+        assert!(start <= n / 4 && end <= n / 4);
+        assert!(start <= (lead as usize).max(1));
+        assert!(start + end < n);
+        kani::cover!(
+            frames == 4410 && rate == 44100 && lead == 200 && start == 132 && end == 176,
+            "stereo pad timing"
+        );
+    }
+
     #[kani::proof]
     #[kani::solver(kissat)]
     fn cuts_cover_the_source() {
