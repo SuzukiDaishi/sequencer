@@ -1,0 +1,15 @@
+[workspace]
+resolver = "2"
+members = ["crates/sequencer", "crates/sequencer-dsp", "crates/studio"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+repository = "https://github.com/SuzukiDaishi/sequencer"
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[profile.release]
+lto = "thin"
+strip = true

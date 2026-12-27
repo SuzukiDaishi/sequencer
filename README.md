@@ -1,16 +1,74 @@
 # Sequencer
 
-手元の波形を並べて、Rust からリズムや音の鳴らし方を制御するライブラリの設計プロジェクトです。ブラウザで 1 小節を編集・試聴し、同じ設定の Rust コードを保存して WAV に書き出せます。
+Rust で PCM 波形を並べ、曲全体やトラック別の音を取り出すライブラリです。1 小節をまとめて生成する場合と、アプリが用意した可変長バッファに書き込む場合で同じエンジンを使います。
 
-**[設計資料とデモを開く](https://suzukidaishi.github.io/sequencer/)** · [実装計画と完了条件](https://suzukidaishi.github.io/sequencer/#implementation-plan) · [API の検討メモ](docs/README.md) · [形式検証の結果](https://github.com/SuzukiDaishi/sequencer/actions/workflows/verify.yml)
+**[Sequencer Studio で試す](https://suzukidaishi.github.io/sequencer/studio/)** · [日本語の Rust 例](crates/studio/examples/rhythm.rs) · [状態遷移の例](crates/studio/examples/scenes.rs) · [設計資料](https://suzukidaishi.github.io/sequencer/) · [CI](https://github.com/SuzukiDaishi/sequencer/actions/workflows/verify.yml)
 
-現在は API の設計段階です。公開クレートや `Cargo.toml` はまだありません。[設計資料](docs/index.html)はローカルでもブラウザで開けます。試聴に Rust や CodeGraph は不要です。
+## 最初の 1 小節
 
-## 実装の進め方
+```rust
+use sequencer::prelude::*;
 
-[最初の変更](https://suzukidaishi.github.io/sequencer/#first-pr)では、1 フレームの PCM を 1 小節に 2 回置きます。48 kHz・120 BPM・4/4 なら、96,000 フレームのうち位置 0 と 48,000 だけで鳴ります。
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let click = Sample::mono(vec![0.5], 48_000)?;
+    let mut song = Sequencer::new(48_000, 120.0)?;
+    song.track(click, "x... .... x... ....")?;
+    let pcm = song.render_bars(1)?;
+    assert_eq!(pcm.len(), 96_000);
+    assert_eq!((pcm[0], pcm[48_000]), (0.5, 0.5));
+    Ok(())
+}
+```
 
-初版では、ここから音と譜面の合成、トラック別の時計とループ、モノラル・ステレオの連続出力までを作ります。一括出力と可変長ブロックで発音位置と PCM が一致することが[初版の完了条件](https://suzukidaishi.github.io/sequencer/#release-checks)です。ステム・外部制御・解析・音楽の遷移の着手順と判定項目は[第 11 章](https://suzukidaishi.github.io/sequencer/#milestones)にあります。
+動作確認環境は Rust 1.90.0、Linux x86_64 です。クローンしたリポジトリのルートで実行します。再生デバイスや追加の音声素材は不要です。
+
+```sh
+cargo test --locked -p sequencer --no-default-features --test first_bar
+cargo run --locked --release -p studio --example rhythm -- rhythm.wav
+cargo run --locked --release -p studio --example scenes -- scenes.wav
+cargo doc --no-deps --workspace --all-features
+```
+
+- [rhythm.rs](crates/studio/examples/rhythm.rs) は打音を分割し、名前付きの譜面、3 連符、折り返し、別テンポのトラックを重ねて 4 秒の WAV を作ります。
+- [scenes.rs](crates/studio/examples/scenes.rs) は探索から警戒、戦闘、探索への遷移を 700 フレームずつ処理し、10 秒の WAV を作ります。
+- 別の Cargo プロジェクトで使うには `cargo add sequencer --path /path/to/sequencer/crates/sequencer` を実行します。WAV 入出力を使う場合は `--features wav` を追加します。crates.io には公開していません。
+
+## ブラウザで音を作る
+
+1. [波形エディター](https://suzukidaishi.github.io/sequencer/studio/) でデモの打音か手元の音声を開きます。等分割、アタック検出、ランダム分割が使えます。波形のダブルクリックで境界を追加し、ドラッグして調整します。
+2. 音程・BPM・ループ候補を確認し、ゲイン、速度、フェード、正規化、逆再生を試聴します。「サンプルに登録」を押し、バンクの音名の ＋ でトラックに追加します。
+3. 「シーケンサー」で A/B の譜面を編集します。右クリックでその一音を反転し、Shift ＋ クリックで強さを変えます。「範囲を細分割」で開始 5、終了 8、分割数 7 を指定すると、16 ステップ中の 2 拍目だけが 7 連になります。編集欄は 1 始まり、Rust の範囲は 0 始まりです。
+4. 再生順と出力の長さを選びます。全体をステレオ、選んだトラックをマスター前のモノラルで WAV に保存できます。再読み込みで編集内容が消えるので、必要な音は保存してください。
+
+ファイルは端末内で処理します。Studio は 48 MB・2 分以内でブラウザがデコードできる音声を 48 kHz モノラルに変換します。バンクは 64 音・合計 4 分まで、譜面は 16 トラック・出力 1〜8 小節です。再生中の編集は Worker でループを再生成し、AudioWorklet で現在の再生位置に合わせます。非対応環境では Web Audio のループ再生を使います。
+
+```sh
+rustup target add wasm32-unknown-unknown
+scripts/build-studio.sh
+python3 -m http.server 8000 --bind 127.0.0.1 --directory docs
+```
+
+[ローカルの Studio](http://127.0.0.1:8000/studio/) を開きます。`docs/studio/studio.wasm` はビルド済みなので、試聴だけなら最後のコマンドで起動できます。[Rust と Wasm の境界](crates/studio/src/web.rs)・[デモ用の譜面の変換](crates/studio/src/lib.rs)・[再生処理](docs/studio/player.js) を追うとデータが渡る順序を確認できます。
+
+## ライブラリの構成
+
+| 機能 | 実装と利用方法 |
+| --- | --- |
+| [音](crates/sequencer/src/tone.rs) | `Sample` をそのまま使うか、`wrap`、`layer`、`tone_fn`、`RoundRobin`、`RandomTone`、`Switch`、`Event` を組み合わせる。独自型は `Tone::trigger` を実装する。 |
+| [譜面](crates/sequencer/src/sequence.rs) | `Grid`、`Timeline`、`generate`、`map_hits` を使う。独自型は `Sequence::next_step` を実装する。休符は `Step::rest`、終了は `None`。 |
+| [再生](crates/sequencer/src/engine.rs) | `render_bars_to` で曲とステムを取得する。連続再生は `prepare` で同時発音数を指定し、`Control::start` の後に `Engine::render` か `render_to` を繰り返す。 |
+| [入出力](crates/sequencer/src/io.rs) | `BlockIo` に用意済みのバッファを渡す。チャンネル順は `Layout`、変換係数は `Matrix`。各トラックのゲインとダッキングの後でステムを分岐し、ミックスにのみマスター音量を掛ける。 |
+| [外部操作](crates/sequencer/src/control.rs) | パラメータ、平滑化、発音、状態の変更を送る。`Control::next_event` から通知を取り、`active` と `lost_events` で状態と欠落数を確認する。 |
+| [オフライン解析](crates/sequencer-dsp/src/lib.rs) | `sequencer-dsp` は独立したクレート。借用した PCM を等分・ランダム分割し、ゼロクロス、発音位置、ループ端、単音の YIN、BPM と拍位置の候補を得る。 |
+| [実例と境界テスト](crates/sequencer/tests/engine.rs) | 変拍子、テンポの変更、遷移、外部入力、サラウンド出力などを使ったコードを確認できる。 |
+
+先読みの初期値は 50 ms です。それより早く音をずらす場合は `set_lookahead` で広げてください。発音の予約は各トラック 1,024 件、制御キューと通知キューもそれぞれ 1,024 件です。ボイス上限を超えた新規発音は見送り、`dropped_voices()` で数えます。ステムなどを含む `BlockIo` の構築やユーザー定義の処理ではメモリを確保することがあるため、再生コールバックの外で準備してください。
+
+`transpose` は再生速度と音程が連動します。長さを保つ移調、HDR ミックス、VST プラグインは今後の検討対象です。BPM は規則的な打音、音程は単音を想定した推定です。複雑な録音では倍・半テンポや倍音を拾う場合があります。
+
+## 実装と設計資料
+
+[設計資料](https://suzukidaishi.github.io/sequencer/) には当初の API 案、[実装計画](https://suzukidaishi.github.io/sequencer/#implementation-plan)、独立した教材も含まれます。実際のシグネチャは Cargo の生成ドキュメントを参照してください。
 
 ## A → 逆B → 休 → D を試す
 
@@ -53,7 +111,7 @@ rustc --edition=2021 docs/api_contract.rs -o "$workdir/demo"
 
 ## 一部だけ細かく刻む
 
-[範囲を選んで試聴する](https://suzukidaishi.github.io/sequencer/#subdivide-range)と、16 マスのうち 2 拍目だけを 8 等分したハイハットと、元の譜面を聴き比べられます。次は公開 API 案です。
+[範囲を選んで試聴する](https://suzukidaishi.github.io/sequencer/#subdivide-range)と、16 マスのうち 2 拍目だけを 8 等分したハイハットと、元の譜面を聴き比べられます。次は本体の API です。
 
 ```rust
 let base = Grid::parse(16, "x.x. x.x. x.x. x.x.")?;
@@ -102,7 +160,7 @@ rustc --edition=2021 docs/layout.rs -o "$workdir/layout"
 - **縦遷移**　探索から警戒に変わると、同じフレーズを保ちながら次の拍で打楽器を加えます。
 - **横遷移**　戦闘に入ると、次の小節頭で戦闘曲を先頭から開始し、探索曲とクロスフェードします。
 
-[時刻付きの Rust API 案](https://suzukidaishi.github.io/sequencer/#music-api)と[要求を取り消すときの規則](https://suzukidaishi.github.io/sequencer/#music-requests)を掲載しています。段階 08 で実装予定の任意拡張で、現在の試聴・WAV 教材には含まれていません。
+[時刻付きの Rust API 案](https://suzukidaishi.github.io/sequencer/#music-api)と[要求を取り消すときの規則](https://suzukidaishi.github.io/sequencer/#music-requests)を掲載しています。[本体の Arrangement](crates/sequencer/src/arrangement.rs) と [Rust 例](crates/studio/examples/scenes.rs) で動作を確認できます。
 
 ## 設計の読みどころ
 
@@ -140,6 +198,16 @@ Claude Code では、初期化後にこのリポジトリを開き直し、プ�
 
 ## 変更を検証する
 
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-features --all-targets -- -D warnings
+cargo test --locked --workspace --all-features
+cargo test --locked -p sequencer --no-default-features
+cargo run --release -p sequencer --example load
+```
+
+[負荷測定](crates/sequencer/examples/load.rs) では 48 kHz、256 フレーム、32 音でブロックごとにテンポを変更します。Linux x86_64 の共有環境（AMD EPYC 9V74）で 750 ブロックずつ 3 回測定したところ、各回の中央値は 0.40〜0.43 ms、最大値は 12.38 ms でした。測定中の確保・解放・発音の欠落は各 0 件です。2,250 ブロックのうち 4 件で、処理時間が 1 ブロックの音声時間 5.33 ms を超えました。リアルタイム再生の期限は保証していません。接続先の機器とバッファ長で確認してください。Studio は事前に波形を生成します。
+
 計算や境界条件は [Kani による形式検証](https://suzukidaishi.github.io/sequencer/#formal) を優先します。Linux x86_64、rustup、安定版 Rust、Python 3 の環境で実行します。最初の 2 行は初回のみ必要です。
 
 ```sh
@@ -148,7 +216,9 @@ cargo kani setup
 python3 verification/verify.py
 ```
 
-[実行スクリプト](verification/verify.py) は [発音・譜面](verification/contract.rs) と [チャンネル配置と HTML 内の音声処理](verification/audio.rs) を検証します。各関数に前提と範囲があります。たとえば予約の安定整列は 2 音が対象です。[GitHub Actions](.github/workflows/verify.yml) も main への push とプルリクエストで同じスクリプトを実行します。
+[実行スクリプト](verification/verify.py) は [本体](crates/sequencer/src/proofs.rs) 10 件と [DSP](crates/sequencer-dsp/src/lib.rs) 1 件、到達条件 10 件を直接確認します。補正時刻とブロックの境界、反復、反転、チャンネル数、状態予約などの性質が対象です。DSP の等分割は最大 4,096 フレーム、32 分割の範囲です。`--only library` でこの部分だけ実行できます。
+
+さらに独立教材の [発音・譜面](verification/contract.rs) と [チャンネル配置と HTML 内の音声処理](verification/audio.rs) を検証します。各関数に前提と範囲があります。たとえば予約の安定整列は 2 音が対象です。[GitHub Actions](.github/workflows/verify.yml) も main への push とプルリクエストで同じスクリプトを実行します。
 
 ブラウザの操作や生成コードとの連携を変更した場合は、[回帰テスト](tests/check_docs.py) も実行します。Python の仮想環境を使い、`chromium` が PATH にあれば 2 行目を省けます。
 
@@ -156,4 +226,5 @@ python3 verification/verify.py
 python3 -m pip install playwright
 python3 -m playwright install chromium
 python3 tests/check_docs.py -v
+python3 tests/check_studio.py -v
 ```

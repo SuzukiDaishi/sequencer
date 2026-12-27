@@ -1,4 +1,5 @@
-"""Kani で教材の実行コードを検証する。生成物は一時ディレクトリに限定する。"""
+"""Kani でライブラリと教材の実行コードを検証する。生成物は一時ディレクトリに限定する。"""
+import argparse
 from html import unescape
 import json
 import os
@@ -43,9 +44,22 @@ def verify(work, source, harnesses):
                "-Z", "export-json", "--export-json", str(report)]
     print(" ".join(command), flush=True)
     subprocess.run(command, cwd=work, env=env, check=True)
+    check_report(report, work / harnesses)
+
+
+def verify_crate(work, package, harnesses):
+    report = work / f"{package}.json"
+    command = ["cargo", "kani", "-p", package, "--output-format", "terse", "-j", "2",
+               "-Z", "export-json", "--export-json", str(report)]
+    print(" ".join(command), flush=True)
+    subprocess.run(command, cwd=ROOT, check=True)
+    check_report(report, ROOT / "crates" / package / "src" / harnesses)
+
+
+def check_report(report, harnesses):
     data = json.loads(report.read_text(encoding="utf-8"))
     summary = data["summary"]
-    code = (work / harnesses).read_text(encoding="utf-8")
+    code = harnesses.read_text(encoding="utf-8")
     count = code.count("#[kani::proof]")
     covers = code.count("kani::cover!")
     # 絞り込みや条件付きコンパイルで証明が抜けても、成功と見なさない。
@@ -65,8 +79,15 @@ def verify(work, source, harnesses):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--only", choices=("library", "lessons"))
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
-        prepare(work)
-        verify(work, "docs/api_contract.rs", "verification/contract.rs")
-        verify(work, "verification/audio.rs", "verification/audio.rs")
+        if args.only != "lessons":
+            verify_crate(work, "sequencer", "proofs.rs")
+            verify_crate(work, "sequencer-dsp", "lib.rs")
+        if args.only != "library":
+            prepare(work)
+            verify(work, "docs/api_contract.rs", "verification/contract.rs")
+            verify(work, "verification/audio.rs", "verification/audio.rs")

@@ -2,7 +2,7 @@
 
 **[GitHub Pages で設計資料を読む](https://suzukidaishi.github.io/sequencer/)** · [HTML ファイル](./index.html)
 
-最初に、ライブラリを使う開発者が書くコードを比較できます。公開 API は設計案です。第 1 章のブラウザ試聴、第 2 章のチャンネル変換、第 7 章の発音順の検証、第 8 章の WAV 出力は、ライブラリ本体がなくても動作します。
+最初に、ライブラリを使う開発者が書くコードを比較できます。[Studio](https://suzukidaishi.github.io/sequencer/studio/) で Rust / Wasm 版を使えます。以下の API 案と現行の呼び出し方は一部異なります。第 1 章のブラウザ試聴、第 2 章のチャンネル変換、第 7 章の発音順の検証、第 8 章の WAV 出力は、ライブラリ本体がなくても動作します。
 
 - [最初の一音と用途別のコード例](https://suzukidaishi.github.io/sequencer/#dx)
 - [実装計画と完了条件](https://suzukidaishi.github.io/sequencer/#implementation-plan)
@@ -34,7 +34,7 @@
 - [クロージャで独自の演奏を組み立てる](https://suzukidaishi.github.io/sequencer/#closures)
 - [独自の型と trait の契約](https://suzukidaishi.github.io/sequencer/#contract)
 
-リポジトリのファイル表示で HTML のソースが見える場合は、`docs/index.html` を保存してブラウザで開いてください。外部ライブラリやサーバーは不要です。第 8 章から、編集したパターンを含む `render.rs` を保存できます。ライブラリ本体の API は設計段階です。
+リポジトリのファイル表示で HTML のソースが見える場合は、`docs/index.html` を保存してブラウザで開いてください。外部ライブラリやサーバーは不要です。第 8 章から、編集したパターンを含む `render.rs` を保存できます。Studio は HTTP 配信が必要です。ローカルではリポジトリ直下で `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs` を実行して `http://127.0.0.1:8000/studio/` を開きます。
 
 ## 設計のポイント
 
@@ -57,7 +57,7 @@ python3 verification/verify.py
 - 余韻は、重ねた音ごとの終端の適用、再生長・フェード長、4 曲線の両端と範囲外のゲインを検証します。曲線内部の減衰は試聴用コードと WAV の実行テストで照合します。
 - 配置ごとの要素数は 6・7・8・12・24 本で計算し、オーバーフローも検証します。並べ替えは 5.1 の対応表を固定した 2 フレーム、独立した LFE の対応付けは 2 本のうち 1 本を LFE1 に固定した場合が対象です。
 - 予約の安定整列は 2 音、チャンネル変換の書き込みは 2 フレームに限定しています。実行可能な例の各検証関数に前提があり、任意長の演奏全体や公開 API 案は保証範囲に含みません。
-- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 30 件の成功と 18 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
+- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、本体 10 件、DSP 1 件、教材 30 件の成功と計 28 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
 
 ## 教材とブラウザの動作確認
 
@@ -297,17 +297,17 @@ assert_eq!(lr.len(), 96_000 * 2);
 
 両方とも既定案は 250 ms の SmoothStep。境界前に状態が変わったら最新の要求で予約を置き換える。横遷移中は 2 セクションのクロスフェードを完了し、待機中の最新要求を次の境界で処理する。各トラックの BPM やループは独立に保ち、遷移の倍率はダッキング判定の前に適用する。
 
-[時間軸と API 案](https://suzukidaishi.github.io/sequencer/#interactive-music)・[境界と割り込み](https://suzukidaishi.github.io/sequencer/#music-requests)・[実装後の判定項目](https://suzukidaishi.github.io/sequencer/#checks-8)。この仕様は未実装で、現在の Kani による保証範囲には含まれない。
+[時間軸と API 案](https://suzukidaishi.github.io/sequencer/#interactive-music)・[境界と割り込み](https://suzukidaishi.github.io/sequencer/#music-requests)・[実装後の判定項目](https://suzukidaishi.github.io/sequencer/#checks-8)。[Rust 例](https://github.com/SuzukiDaishi/sequencer/blob/main/crates/studio/examples/scenes.rs)で試せる。Kani では予約の置換・取消とフェード期限を検査する。
 
 ## 入出力と通知の方針
 
 一括出力と可変長ブロック出力の両方で、ミックスとトラック別の音声（ステム）を選べるようにする。入力トラックも同じ期間の PCM を受け取る。複数のトラックは同じ時刻で一度だけ生成する。ネイティブ実行、WASM の AudioWorklet、VST 音源への接続はアプリ側で扱い、コンプやフィルターは後段に任せる。
 
-時刻付きイベントはトラック ID とともに受け取る。再生状態を知りたい Tone だけを監視し、重なったボイスがすべて終了するまで再生中として扱う。いずれも設計案であり、本体の実装はまだない。
+時刻付きイベントはトラック ID とともに受け取る。再生状態を知りたい Tone だけを監視し、重なったボイスがすべて終了するまで再生中として扱う。本体の `Control::next_event`、`Control::active`、`Engine::active_tag` で取得できる。
 
 ## 実装計画
 
-初版は 01〜04 とする。[各段階の実装先](https://suzukidaishi.github.io/sequencer/#milestones)と[判定項目](https://suzukidaishi.github.io/sequencer/#acceptance)は同じ番号で対応する。これから作るクレートの完了条件と、現在の教材の検証結果を分けて管理する。
+初版は 01〜04 とする。[各段階の実装先](https://suzukidaishi.github.io/sequencer/#milestones)と[判定項目](https://suzukidaishi.github.io/sequencer/#acceptance)は同じ番号で対応する。クレートの完了条件と、現在の教材の検証結果を分けて管理する。
 
 | 段階 | 作るもの | 完了の目安 |
 | --- | --- | --- |
@@ -320,4 +320,4 @@ assert_eq!(lr.len(), 96_000 * 2);
 | [07](https://suzukidaishi.github.io/sequencer/#stage-7) | WAV とオフライン DSP | 01 で入力形式を決めた後に着手し、解析結果を本体で再利用できる |
 | [08](https://suzukidaishi.github.io/sequencer/#stage-8) | 縦遷移と横遷移 | 06 の外部制御を使い、音楽の切り替えと通知がブロック長に依存しない |
 
-最初の作業は [1 小節の受け入れ例](https://suzukidaishi.github.io/sequencer/#first-pr)を外部利用者と同じ API で通すこと。新しい実装に移した計算規則は、クレートの関数を直接呼ぶ Kani の検証を追加する。
+最初のテストは [1 小節の受け入れ例](https://suzukidaishi.github.io/sequencer/#first-pr)を外部利用者と同じ API で通すこと。新しい実装に移した計算規則は、クレートの関数を直接呼ぶ Kani の検証を追加する。
