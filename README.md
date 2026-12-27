@@ -10,7 +10,7 @@
 
 [最初の変更](https://suzukidaishi.github.io/sequencer/#first-pr)では、1 フレームの PCM を 1 小節に 2 回置きます。48 kHz・120 BPM・4/4 なら、96,000 フレームのうち位置 0 と 48,000 だけで鳴ります。
 
-初版では、ここから音と譜面の合成、トラック別の時計とループ、モノラル・ステレオの連続出力までを作ります。一括出力と可変長ブロックで発音位置と PCM が一致することが[初版の完了条件](https://suzukidaishi.github.io/sequencer/#release-checks)です。ステム・外部制御・解析の着手順と判定項目は[第 11 章](https://suzukidaishi.github.io/sequencer/#milestones)にあります。
+初版では、ここから音と譜面の合成、トラック別の時計とループ、モノラル・ステレオの連続出力までを作ります。一括出力と可変長ブロックで発音位置と PCM が一致することが[初版の完了条件](https://suzukidaishi.github.io/sequencer/#release-checks)です。ステム・外部制御・解析・音楽の遷移の着手順と判定項目は[第 11 章](https://suzukidaishi.github.io/sequencer/#milestones)にあります。
 
 ## A → 逆B → 休 → D を試す
 
@@ -82,6 +82,15 @@ workdir=$(mktemp -d)
 rustc --edition=2021 docs/layout.rs -o "$workdir/layout"
 "$workdir/layout"
 ```
+
+## 状態に合わせて曲を変える
+
+[インタラクティブミュージックの仕様案](https://suzukidaishi.github.io/sequencer/#interactive-music)では、状態ごとに演奏区間と各パートの音量を指定します。
+
+- **縦遷移**　探索から警戒に変わると、同じフレーズを保ちながら次の拍で打楽器を加えます。
+- **横遷移**　戦闘に入ると、次の小節頭で戦闘曲を先頭から開始し、探索曲とクロスフェードします。
+
+[時刻付きの Rust API 案](https://suzukidaishi.github.io/sequencer/#music-api)と[要求を取り消すときの規則](https://suzukidaishi.github.io/sequencer/#music-requests)を掲載しています。段階 08 で実装予定の任意拡張で、現在の試聴・WAV 教材には含まれていません。
 
 ## 設計の読みどころ
 

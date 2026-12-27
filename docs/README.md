@@ -19,6 +19,7 @@
 - [5.1、5.2、5.1.2、7.1.4、22.2 と独自の配置を定義する](https://suzukidaishi.github.io/sequencer/#layout-order)
 - [入力順と出力順を編集して信号経路を試す](https://suzukidaishi.github.io/sequencer/#channel-routing)
 - [イベントの受信と Tone の再生状態](https://suzukidaishi.github.io/sequencer/#monitor)
+- [状態で音楽を変える。縦遷移と横遷移](https://suzukidaishi.github.io/sequencer/#interactive-music)
 - [将来の動的ミックスと HDR の検討](https://suzukidaishi.github.io/sequencer/#dynamic-mix)
 - [オフライン DSP・ループ探索・基準音程の推定](https://suzukidaishi.github.io/sequencer/#dsp)
 - [録音から BPM と拍位置を推定する](https://suzukidaishi.github.io/sequencer/#bpm-estimation)
@@ -264,6 +265,20 @@ assert_eq!(lr.len(), 96_000 * 2);
 
 利用者がバスを組み立てる手順は設けない。Wwise の HDR を参考にした全体の動的ミックスは将来の検討とし、導入する場合はダッキングの後、ステムを取り出す前に各トラックの音量を補正する。
 
+## インタラクティブミュージックの仕様案
+
+`song.state` で受け取った要求を、セクションとトラックごとの倍率に対応付ける。セクションは同時に進む音源トラックの集合。共通の環境音などはセクションの外に置く。通常の Tone と Sequence の実装はそのまま使う。
+
+| 状態の変化 | 適用位置の既定案 | 動作 |
+| --- | --- | --- |
+| 探索 → 警戒 | 曲の次の拍 | 縦遷移。同じ区間を保ち、打楽器を 0 倍から 1 倍へ上げる |
+| 警戒 → 戦闘 | 曲の次の小節頭 | 横遷移。戦闘曲を先頭から始め、旧セクションを消す |
+| 戦闘 → 探索 | 曲の次の小節頭 | 横遷移。探索を先頭から始め、打楽器は無音で進める |
+
+両方とも既定案は 250 ms の SmoothStep。境界前に状態が変わったら最新の要求で予約を置き換える。横遷移中は 2 セクションのクロスフェードを完了し、待機中の最新要求を次の境界で処理する。各トラックの BPM やループは独立に保ち、遷移の倍率はダッキング判定の前に適用する。
+
+[時間軸と API 案](https://suzukidaishi.github.io/sequencer/#interactive-music)・[境界と割り込み](https://suzukidaishi.github.io/sequencer/#music-requests)・[実装後の判定項目](https://suzukidaishi.github.io/sequencer/#checks-8)。この仕様は未実装で、現在の Kani による保証範囲には含まれない。
+
 ## 入出力と通知の方針
 
 一括出力と可変長ブロック出力の両方で、ミックスとトラック別の音声（ステム）を選べるようにする。入力トラックも同じ期間の PCM を受け取る。複数のトラックは同じ時刻で一度だけ生成する。ネイティブ実行、WASM の AudioWorklet、VST 音源への接続はアプリ側で扱い、コンプやフィルターは後段に任せる。
@@ -283,5 +298,6 @@ assert_eq!(lr.len(), 96_000 * 2);
 | [05](https://suzukidaishi.github.io/sequencer/#stage-5) | ステム、入力、サラウンド | 配置が異なっても同じフレーム数で一度だけ生成する |
 | [06](https://suzukidaishi.github.io/sequencer/#stage-6) | 外部操作、監視、ダッキング | 検出用入力や通知をメイン出力から独立に扱える |
 | [07](https://suzukidaishi.github.io/sequencer/#stage-7) | WAV とオフライン DSP | 01 で入力形式を決めた後に着手し、解析結果を本体で再利用できる |
+| [08](https://suzukidaishi.github.io/sequencer/#stage-8) | 縦遷移と横遷移 | 06 の外部制御を使い、音楽の切り替えと通知がブロック長に依存しない |
 
 最初の作業は [1 小節の受け入れ例](https://suzukidaishi.github.io/sequencer/#first-pr)を外部利用者と同じ API で通すこと。新しい実装に移した計算規則は、クレートの関数を直接呼ぶ Kani の検証を追加する。

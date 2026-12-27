@@ -89,6 +89,21 @@ pre.long{max-height:68vh}
 .flow li:before{counter-increment:flow;content:"0" counter(flow);font:12px var(--mono);color:var(--accent);display:block}
 .flow li+li:after{content:"→";position:absolute;left:-19px;top:42%;color:var(--accent)}
 .flow b{display:block;margin:6px 0}
+.music-chart{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 14px;align-items:center;margin:20px 12px 12px 0;font-size:14px}
+.music-chart .times{display:flex;justify-content:space-between;margin:0 -9px;color:var(--muted);font:13px var(--mono)}
+.music-chart .requests{position:relative;height:31px}
+.music-chart .requests span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.music-chart .requests span::after{content:"";display:block;margin:auto;width:7px;height:7px;border-radius:50%;background:var(--warm)}
+.music-chart .states{display:grid;grid-template-columns:repeat(3,1fr);gap:2px;text-align:center;font-weight:bold;line-height:2.4}
+.music-chart .states span{background:var(--pale);color:var(--accent);border-radius:4px}
+.music-chart .states span:last-child{background:#faeadd;color:var(--warm)}
+.music-chart svg{display:block;width:100%;height:48px;background:#f6f8f6;border-bottom:1px solid var(--border)}
+.music-chart .axis-line{stroke:#8fa59d;stroke-dasharray:4 3;vector-effect:non-scaling-stroke}
+.music-chart .level{stroke:var(--accent);stroke-width:2;vector-effect:non-scaling-stroke;fill:none}
+@media(max-width:540px){
+  .music-chart{gap:7px 8px;font-size:12px}
+  .music-chart .times{font-size:11px}
+}
 .decisions{display:grid;grid-template-columns:9em 1fr;margin:16px 0}
 .decisions dt,.decisions dd{padding:14px 0;border-top:1px solid var(--border)}
 .decisions dt{font-weight:bold;color:var(--accent)}
@@ -407,6 +422,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#params" class="sub"><span>→</span>外部パラメーター</a>
   <a href="#ducking" class="sub"><span>→</span>ダッキングと外部入力</a>
   <a href="#dynamic-mix" class="sub"><span>→</span>将来の動的ミックス</a>
+  <a href="#interactive-music" class="sub"><span>→</span>縦遷移と横遷移</a>
   <b>HANDS-ON</b>
   <a href="#example"><span>08</span>動かせる Rust コード</a>
   <a href="#testing"><span>09</span>検証と実装前レビュー</a>
@@ -540,6 +556,7 @@ let stems = song.render_bars_to(4, targets)?;</code></pre></div>
     <a class="button" href="#intro">1 小節を試聴</a>
     <a class="button" href="#integration">API 一覧</a>
     <a class="button" href="#output">トラック別入出力</a>
+    <a class="button" href="#interactive-music">インタラクティブミュージック</a>
     <a class="button" href="#dsp">オフライン解析</a>
   </div>
 </section>
@@ -1361,6 +1378,7 @@ assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre><
     <a href="#params">7.7　外からパラメーターを操作する</a>
     <a href="#ducking">7.8　ダッキングと外部入力</a>
     <a href="#dynamic-mix">7.9　将来の動的ミックス</a>
+    <a href="#interactive-music">7.10　ステートと音楽の遷移</a>
     <a href="#testing">実装前に検証する項目</a>
   </div>
   <h3 id="core">コアに残すもの、必要なときに足すもの</h3>
@@ -1374,7 +1392,7 @@ assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre><
     <thead><tr><th>置き場所</th><th>持たせる責務</th><th>使う側から見えるもの</th></tr></thead>
     <tbody>
       <tr><td>再生のコア</td><td>出力時計、発音順、ボイスの寿命、トラックごとの PCM の生成と加算。必要な値だけフレームごとに更新する。</td><td>PCM と譜面を渡して再生。<a href="#contract">Tone と Sequence</a> は各 1 メソッド。</td></tr>
-      <tr><td>任意の拡張</td><td>音の選び方、カーブ、平滑化、外部入力、ステム、ボイス監視、ダッキング。</td><td>必要なハンドルや設定だけを追加。音量を固定するだけならパラメーター登録は不要。</td></tr>
+      <tr><td>任意の拡張</td><td>音の選び方、カーブ、平滑化、外部入力、ステム、ボイス監視、ダッキング、<a href="#interactive-music">状態に応じた曲の遷移</a>。</td><td>必要なハンドルや設定だけを追加。音量を固定するだけならパラメーター登録は不要。</td></tr>
       <tr><td>アプリとプラグイン</td><td>デバイス、VST のパラメーターとバス、Wasm メモリ、画面、後段のエフェクト。</td><td>公開するつまみと入出力先を選ぶ。</td></tr>
       <tr><td>素材の準備</td><td>ファイルの読み込みと<a href="#dsp">オフライン解析</a>。演奏に必要な PCM と確定した区間を渡す。</td><td>手持ちの PCM があれば省略できる。</td></tr>
     </tbody>
@@ -1384,8 +1402,8 @@ assert_eq!(read_mono(&amp;[f32::MAX, -f32::MAX], 0.5), Some(0.0));</code></pre><
     <summary>実装を小さく保つ処理順</summary>
     <ol>
       <li><strong>準備時。</strong> 参照する ID と範囲を検査し、使用するパラメーター、ボイス、監視対象、ダッキングに必要な領域だけを用意します。</li>
-      <li><strong>出力フレームの開始。</strong> 時刻が来た変更を適用し、共有される値を 1 回だけ計算します。発音予定の Tone を呼びます。発音数が増えても平滑化の進み方は変えません。</li>
-      <li><strong>トラックの生成。</strong> 各トラックの音源はボイスの和か外部 PCM のどちらかです。全トラックの通常のゲインまで計算し、必要ならキーの音量から対象の減衰量を決めます。</li>
+      <li><strong>出力フレームの開始。</strong> 時刻が来た変更を適用し、共有される値を 1 回だけ計算します。曲の遷移を使う場合は有効なセクションを確定してから、発音予定の Tone を呼びます。発音数が増えても平滑化の進み方は変えません。</li>
+      <li><strong>トラックの生成。</strong> 各トラックの音源はボイスの和か外部 PCM のどちらかです。各トラックの通常のゲインと、指定があれば<a href="#music-routing">遷移による倍率</a>を掛け、必要ならキーの音量から対象の減衰量を決めます。</li>
       <li><strong>出力。</strong> 各トラックをステムとして取り出し、メインに送る分を出力配置に変換して足し、マスターのゲインを掛けます。監視と通知を更新して時計を 1 フレーム進めます。状態を保ったまま反復し、一括出力もこの処理を使います。</li>
     </ol>
     <p>これは結果を定義する順序です。一定の値が続く区間はまとめて計算できます。可変長バッファを扱うのはエンジンとその接続先に限ります。</p>
@@ -1532,7 +1550,7 @@ song.track(cycle, "x... x... x... x...")?;</code></pre></div>
     </tbody>
   </table></div>
   <p>指定順を繰り返す場合は、その順で登録すれば十分です。毎回の抽選では同じ音が続くこともあります。表は違いを示す例で、シード 42 の出力を規定するものではありません。どちらの型も空の候補リストを受け付けません。</p>
-  <h4>アプリの状態で切り替える</h4>
+  <h4 id="switch-tone">アプリの状態で切り替える</h4>
   <div class="snippet"><div class="codehead"><span>Rust 案 · enum を使って閉じた音と開いた音を選ぶ</span><button data-copy="api6">コピー</button></div>
 <pre><code id="api6">#[derive(Clone, Copy, PartialEq, Eq)]
 enum Hat { Closed, Open }
@@ -1544,7 +1562,7 @@ song.track(hat, "x.x. x.x. x.x. x.x.")?;
 
 // 制御側から状態を送る
 pedal.set(Hat::Open)?;</code></pre></div>
-  <p>状態を変えた後の次の発音から音を切り替えます。すでに鳴った音は保持します。閉じる瞬間に開いた音の余韻を止めたい場合は、二つの音に同じチョークグループを付けます。</p>
+  <p>状態を変えた後の次の発音から音を切り替えます。すでに鳴った音は保持します。複数のパートを一緒に動かしたり、曲の区間を切り替えたりする場合は<a href="#interactive-music">縦遷移と横遷移</a>を使います。閉じる瞬間に開いた音の余韻を止めたい場合は、二つの音に同じチョークグループを付けます。</p>
   <div class="snippet"><div class="codehead"><span>Rust 案 · チョークグループで直前の音を短く消す</span><button data-copy="api7">コピー</button></div>
 <pre><code id="api7">let hats = ChokeGroup::new().release(ms(4));
 let open = open_sample.choke(&amp;hats);
@@ -2196,6 +2214,156 @@ engine.render_to(&amp;mut io)?;</code></pre></div>
     <p>トラックに複数の音が混ざった後では、1 ボイスだけを基準から外せません。音ごとの設計上の音量や解析済みの包絡線が必要かは、試聴して判断します。トラック単位の案で Wwise と同じ動作を保証するものではありません。</p>
   </details>
   <p class="note">参考にした Wwise SDK 2023.1.0 の公開資料の写しでは、<a href="https://github.com/12354/12354.github.io/blob/ea3c8f0eefe102fbd4876381a540d1ce22b18026/wwise/wwiseobject_bus.html">Bus</a> に HDR のしきい値・比率・リリース時間・ウィンドウ上端の出力、<a href="https://github.com/12354/12354.github.io/blob/ea3c8f0eefe102fbd4876381a540d1ce22b18026/wwise/wwiseobject_sound.html">Sound</a> に有効範囲と包絡線の設定があります。ここでの処理順と補正方法はこのライブラリ向けの提案です。</p>
+
+  <h3 id="interactive-music">7.10　ステートで曲を変える。縦遷移と横遷移</h3>
+  <p>探索中に敵が近づいたら、今のフレーズに打楽器を加える。戦闘が始まったら、次の小節頭で戦闘曲に移る。アプリは「探索・警戒・戦闘」のどれを望むかを送り、シーケンサーが譜面に合う切り替え位置を決めます。</p>
+  <div class="callout"><strong>任意拡張の仕様案・未実装。</strong> 以下の図は期待する動作を示します。第 1 章の試聴と第 8 章の WAV 教材にはこの機能を含みません。基本の <code>Tone</code> と <code>Sequence</code> に必須メソッドを増やしません。</div>
+  <div class="pair">
+    <div><h4 id="vertical-transition">縦遷移　重ね方を変える</h4><p>同じ区間を演奏しながら、パートごとの音量を変えます。無音だった打楽器も拍を刻んでいるので、途中から音を出してもほかのパートと位置が揃います。</p></div>
+    <div><h4 id="horizontal-transition">横遷移　演奏する区間を替える</h4><p>複数のトラックをひとまとめにした区間をセクションと呼びます。切り替え位置で次のセクションを先頭から開始し、前のセクションと短時間重ねて音をつなげます。</p></div>
+  </div>
+  <figure class="sheet" id="musicFigure">
+    <div class="fig">4/4 &nbsp; · &nbsp; 120 BPM &nbsp; · &nbsp; 48 kHz</div>
+    <div class="music-chart" role="img" aria-label="0.75 秒で警戒を要求し、1 秒で打楽器を加える。1.5 秒で戦闘を要求し、2 秒から 2.25 秒まで探索の 2 パートと戦闘曲をクロスフェードする。">
+      <span>曲の時間</span>
+      <div class="times"><span>0 s</span><span>1 s</span><span>2 s</span><span>3 s</span></div>
+      <span>要求</span>
+      <div class="requests"><span style="left:25%">警戒</span><span style="left:50%">戦闘</span></div>
+      <span>適用中</span>
+      <div class="states"><span>探索</span><span>警戒</span><span>戦闘</span></div>
+      <span>探索の伴奏</span>
+      <svg viewBox="0 0 600 48" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="#b9e3d4" d="M0 46V5H400C416.667 5 433.333 46 450 46Z"/>
+        <path class="axis-line" d="M200 0V48M400 0V48"/>
+        <path class="level" d="M0 5H400C416.667 5 433.333 46 450 46H600"/>
+      </svg>
+      <span>打楽器</span>
+      <svg viewBox="0 0 600 48" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="#b9e3d4" d="M200 46C216.667 46 233.333 5 250 5H400C416.667 5 433.333 46 450 46Z"/>
+        <path class="axis-line" d="M200 0V48M400 0V48"/>
+        <path class="level" d="M0 46H200C216.667 46 233.333 5 250 5H400C416.667 5 433.333 46 450 46H600"/>
+      </svg>
+      <span>戦闘曲</span>
+      <svg viewBox="0 0 600 48" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="#f7d0b8" d="M400 46C416.667 46 433.333 5 450 5H600V46Z"/>
+        <path class="axis-line" d="M200 0V48M400 0V48"/>
+        <path class="level" style="stroke:var(--warm)" d="M0 46H400C416.667 46 433.333 5 450 5H600"/>
+      </svg>
+    </div>
+    <figcaption>丸印はアプリの要求、縦の点線は実際の切り替えです。下 3 段は各トラックに掛ける倍率を 0〜1 で示します。1 秒で打楽器を足し、2 秒で戦闘曲へ移ります。どちらも 250 ms かけて音量を変えます。</figcaption>
+  </figure>
+  <h4 id="music-api">開発者が書くコード</h4>
+  <p>同じセクションを指す状態同士は縦遷移、違うセクションを指す状態同士は横遷移です。状態と行き先を 1 回ずつ登録すれば、往路と復路を個別に書かずに済みます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 探索 → 警戒 → 戦闘</span><button data-copy="musicCode">コピー</button></div>
+<pre><code id="musicCode">#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scene { Explore, Alert, Battle }
+
+let mut song = Sequencer::new(48_000, 120.0)?;
+let bed = song.track(pad, "x...")?;
+let pulse = song.track(percussion, "x.x. x.x. x.x. x.x.")?;
+let fight = song.track(battle_theme, "x...")?;
+
+let field = song.section([bed, pulse])?;
+let battle = song.section([fight])?;
+let (scene, state) = song.state(Scene::Explore);
+
+let plan = Arrangement::new([
+    (Scene::Explore, field.mix().gain(pulse, 0.0)),
+    (Scene::Alert,   field.mix()),
+    (Scene::Battle,  battle.mix()),
+])
+.vertical(Apply::NextBeat, ms(250), Ease::SmoothStep)
+.horizontal(Apply::NextBar, ms(250), Ease::SmoothStep);
+
+let music = song.arrange(state, plan)?;
+let (mut control, mut engine) = song.prepare(32)?;
+control.start()?;
+
+// 出力開始からのフレーム番号。アプリは状態を要求するだけ
+scene.set_at(36_000, Scene::Alert)?;
+scene.set_at(72_000, Scene::Battle)?;
+engine.render(out)?;
+let status = control.music_status(music)?;</code></pre></div>
+  <p>例の <code>pad</code>、<code>percussion</code>、<code>battle_theme</code> は登録済みの素材から作った Tone、<code>out</code> はアプリの出力先です。図の全区間を得るには合計 144,000 フレームを出力します。1 回で渡しても分割しても状態の切り替え位置は同じです。</p>
+  <ul>
+    <li><code>song.section</code> は登録済みトラックの ID をまとめ、コピーできるセクション ID を返します。一つのセクションだけでも縦遷移を使えます。どのセクションにも入れない環境音や外部入力は、曲の切り替えをまたいで 1 回だけ処理します。</li>
+    <li><code>field.mix()</code> は毎回、全パートを 1 倍とする新しい設定を作ります。<code>gain</code> はその設定内の指定パートだけを変えます。警戒から探索に戻ると打楽器だけが 0 倍に戻ります。</li>
+    <li><code>song.arrange</code> は状態と行き先の表を登録します。開始時は初期状態の倍率を直ちに適用します。遷移指定を省く場合の既定案は、縦が次の拍、横が次の小節、どちらも 250 ms の <code>SmoothStep</code> です。時間を 0 にすれば境界で即座に切り替わります。</li>
+    <li>ライブ操作なら <code>scene.set(Scene::Battle)?</code> で次に処理できる位置に要求します。時刻が分かる場合は <code>set_at</code>、一括出力では同じ要求を出力前に時刻付きで予約します。いずれも曲頭からの出力フレームが基準です。</li>
+  </ul>
+  <h4 id="music-input">ステート以外の入力を使う</h4>
+  <p>敵との距離や緊張度が連続値なら、アプリ側で状態に変換できます。例えば、緊張度が 0.7 以上なら警戒に入り、0.4 以下になるまで探索へは戻しません。境目を別々にすることで、値が少し揺れても頻繁に切り替わりません。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · ゲームの更新時に次の状態を選ぶ</span><button data-copy="musicInputCode">コピー</button></div>
+<pre><code id="musicInputCode">// alert と last_sent は更新の間も保持する。初期値は false と Scene::Explore
+if tension &gt;= 0.7 { alert = true; }
+if tension &lt;= 0.4 { alert = false; }
+
+let next = if in_battle { Scene::Battle }
+    else if alert { Scene::Alert }
+    else { Scene::Explore };
+
+if next != last_sent {
+    scene.set(next)?;
+    last_sent = next;
+}</code></pre></div>
+  <p>ここでは戦闘フラグを優先し、戦闘終了後はその時点の緊張度に応じて戻ります。イベントの受信も同じ入口を使えます。切り替えなしで強さに追従させる場合は<a href="#params">トラックのパラメーター</a>を操作します。単発の音色選択には<a href="#switch-tone">Switch</a>を使えます。生の状態を読む Switch は要求が届いた時点で更新されるので、曲の切り替えに合わせたい音は遷移先のトラックに置きます。</p>
+
+  <h4 id="music-clock">要求をいつ演奏に反映するか</h4>
+  <p><strong>遷移の基準は曲の時計です。</strong> 各トラックが別の BPM や分割数でも、一つの要求に対する切り替えは同じ出力フレームです。要求が届いた時点で処理できる最初のフレームを起点とし、要求がちょうど境界に届いた場合はその境界を使います。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>指定</th><th>切り替え位置</th><th>例の 36,000 で要求した場合</th></tr></thead>
+    <tbody>
+      <tr><td>Immediate</td><td>要求を処理するフレーム。</td><td>36,000（0.75 秒）</td></tr>
+      <tr><td>NextBeat</td><td>曲の拍頭。<code>beats(1)</code> と同じ四分音符単位。</td><td>48,000（1 秒）</td></tr>
+      <tr><td>NextBar</td><td>曲の小節頭。</td><td>96,000（2 秒）</td></tr>
+      <tr><td>EveryBars(4)</td><td>曲頭を起点に 4 小節ごと。正の小節数を指定できる。</td><td>384,000（8 秒）</td></tr>
+    </tbody>
+  </table></div>
+  <p>拍と小節の境界は曲頭から数え、<a href="#timing">発音時刻と同じ方法</a>でフレームに丸めます。拍や小節で待つ間は音楽上の目標位置を保持し、テンポ変更時に出力フレームへ換算し直します。開始後のミリ秒指定のフェードは同じ時間を保ちます。トラックの周回や折り返しで曲の時計は戻りません。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>出力フレーム</th><th>要求と適用中の状態</th><th>演奏の変化</th></tr></thead>
+    <tbody>
+      <tr><td>0</td><td>初期状態は探索。</td><td>探索の伴奏と打楽器を開始。打楽器の倍率は 0。</td></tr>
+      <tr><td>36,000</td><td>警戒を要求。適用中は探索。</td><td>次の拍を待つ。打楽器の再生位置は進む。</td></tr>
+      <tr><td>48,000</td><td>警戒を適用。縦遷移。</td><td>打楽器を 0 から 1 へ。60,000 でフェード完了。</td></tr>
+      <tr><td>72,000</td><td>戦闘を要求。適用中は警戒。</td><td>探索の伴奏と打楽器を保って小節頭を待つ。</td></tr>
+      <tr><td>96,000</td><td>戦闘を適用。横遷移。</td><td>戦闘曲の先頭を 1 回開始。102,000 で旧・新の倍率が各 0.5。</td></tr>
+      <tr><td>108,000</td><td>戦闘への遷移完了。</td><td>戦闘曲だけが残る。旧セクションの予約とボイスは残らない。</td></tr>
+    </tbody>
+  </table></div>
+
+  <h4 id="music-requests">予約の取り消しと割り込み</h4>
+  <p>アプリが最後に要求し、音声側が受け付けた状態を <code>requested</code>、演奏に適用した状態を <code>active</code> として区別します。<code>active</code> は切り替え開始時に更新します。縦・横の判定には、その時点の <code>active</code> と最新の要求を使います。</p>
+  <ol>
+    <li><strong>境界を待つ間。</strong> 予約は 1 つのアレンジにつき 1 件です。別の要求が届いたら古い予約を破棄し、新しい要求位置から境界を選び直します。同じ要求の再送で予約を先送りしません。適用中の状態へ戻す要求なら取り消します。例えば 36,000 で警戒、47,999 で探索なら打楽器は無音のままです。</li>
+    <li><strong>境界と同時。</strong> そのフレームで終わるフェードを先に完了し、予約入力、ホスト入力の順に最後の有効な要求を採用します。そこで境界に達した予約を 1 度だけ実行し、次に発音を処理します。48,000 ちょうどに探索へ戻しても、警戒の音や開始通知は発生しません。区間 <code>[start, stop)</code> の <code>stop</code> は次の呼び出しに属します。</li>
+    <li><strong>縦遷移の途中。</strong> 次の適用位置まで現在のフェードを続けます。その時点でまだ途中なら、現在の倍率を起点に新しい目標へ向かいます。横遷移に移るときはその時点の旧パートの倍率を保持し、全体を下げます。</li>
+    <li><strong>横遷移の途中。</strong> 旧・新の 2 セクションでクロスフェードを完了させます。待機中の要求は最新の 1 件だけを残し、完了フレーム以降で最初の適用可能な境界を使います。例の 100,000 で探索へ戻す要求を受けたら、108,000 で戦闘への遷移を終え、192,000 で探索へ戻ります。</li>
+  </ol>
+  <p>同じ状態への繰り返し要求で曲を再開しません。遅れた要求は次に処理できる位置から判定します。将来時刻を指定した入力列と、境界待ちの予約 1 件は別に管理し、未来の要求がその時刻より前に予約を上書きすることを防ぎます。</p>
+
+  <h4 id="music-routing">音量、再生位置、イベントの扱い</h4>
+  <dl class="decisions">
+    <dt>縦遷移</dt><dd>倍率 0 のトラックも時計、譜面、ボイス、乱数、オートメーションを進めます。設定を変えても再発音しません。切り替え前に鳴り始めた音にも倍率が掛かります。無音のパートも同時発音枠を使います。</dd>
+    <dt>横遷移</dt><dd>新セクションは毎回、ローカル位置 0 から入ります。曲の通算フレーム、セクション外のトラック、マスターは保ちます。各パートは自分の BPM・拍子・ループ設定で進みます。再入場では譜面位置とローカルなカーブを先頭に戻し、Tone の選択順・乱数・外部つまみの値は維持します。</dd>
+    <dt>出口と余韻</dt><dd>クロスフェード中も旧セクションの譜面を進め、音声を生成します。完了位置から旧トラックの出力は 0 です。旧セクションの将来の発音予約を破棄し、残るボイスを終了します。<a href="#tail-rules">Tail</a> とチョークは各音に先に適用し、Natural もセクションの退場後には残しません。余韻を切り替え後も保ちたいパートは共通トラックに置きます。</dd>
+    <dt>音量の計算</dt><dd>通常のトラック音量 × 状態ごとの倍率 × セクションの倍率を、ダッキング判定の前に反映します。倍率 0 の音はキーに寄与しません。ステムには遷移を含め、マスターはメインだけに掛けます。全チャンネルで同じ倍率を使い、非アクティブなステムは同じ長さの無音を返します。</dd>
+    <dt>通知</dt><dd>曲の進行を示す <code>Event</code> は切り替え位置から新セクションだけが送ります。縦遷移では倍率 0 でも発音指示とイベントは進みます。<a href="#monitor">watch</a> は音量に関係なく、旧側も含めて実際に生きているボイスを数えます。共通トラックの通知は二重にしません。</dd>
+  </dl>
+  <p>開始位置を F、出力レートで丸めたフェード長を D とします。D が正なら位置 f で <code>t = clamp((f − F) / D, 0, 1)</code> とし、選んだ <a href="#tail-rules">Ease</a> の減衰ゲインを 1 から引いた値を進行度 p とします。縦遷移は <code>開始時の倍率 × (1 − p) + 目標値 × p</code>、横遷移は旧側に <code>1 − p</code>、新側に <code>p</code> を掛けます。F で p は 0、F + D で 1 です。D が 0 なら F で直ちに 1 にします。これは振幅の補間で、聴感上の音量が一定になる保証はありません。</p>
+
+  <details id="music-contract">
+    <summary>実装時の契約とエラー処理</summary>
+    <ul>
+      <li><strong>準備。</strong> 初期状態の指定漏れ、状態の二重登録、空のセクション、存在しない ID、同じトラックの重複所属、所属外へのゲイン設定、負または非有限の倍率、0 小節周期を拒否します。セクションは音源トラックで作り、ライブ入力は共通トラックとして扱います。</li>
+      <li><strong>再入場。</strong> セクションの先頭に戻せる譜面を用意します。状態を持つ生成器は必要な長さを準備時に記録し、再開方法のない列は登録時に拒否します。最後の有限列が自然に終われば、次の遷移まで余韻の後を無音で埋めます。通常の<a href="#track-loops">トラックの反復</a>はセクションへの再入場を起こしません。</li>
+      <li><strong>予約の寿命。</strong> 先読み済みの発音をセクション ID と入場ごとの識別子で区別します。退場済みの予約は再入場後にも実行しません。入口より前への発音補正は入口に揃えます。旧側は退場完了フレーム以降、新しいボイスを作りません。</li>
+      <li><strong>制御。</strong> 未登録状態の要求は適用中の演奏と待機中の予約を保ち、拒否を通知します。キュー満杯なら送信側に失敗を返します。時刻計算のあふれは予約前に検出します。遷移表と必要な作業領域は準備時に確定し、音声処理中の確保やアプリのコールバックを避けます。発音枠不足時は<a href="#runtime">通常の規則</a>で新しい音だけを見送ります。</li>
+      <li><strong>観測。</strong> <code>music_status</code> は最後に出力した位置の要求状態、適用状態、待機先と境界、現在のセクションと位置、遷移の進行状況を返します。予約・取消・開始・完了・中断・拒否は時刻と要求 ID 付きで通知できます。途中で置き換えたフェードは中断とし、完了を重ねて送りません。通知を取りこぼしても現在値は照会できます。</li>
+      <li><strong>停止。</strong> 一時停止は進行とフェードを保ちます。先頭からの再開始では未処理の要求、予約、フェード、ボイスを破棄します。<a href="#scheduling">通常の再開始</a>と同じく制御側で曲を作り直し、初期状態から演奏します。任意位置へのシーク、遷移専用のつなぎ区間、セクション固有のテンポへの自動変更、複数の入口マーカーは今回の範囲外です。</li>
+    </ul>
+  </details>
+  <p><a href="#stage-8">実装計画 08</a>と<a href="#checks-8">判定項目</a>で、途中の要求変更や可変長ブロックでの再現性まで確認します。</p>
 </section>
 <section id="example">
   <span class="chapter">08 &nbsp; / &nbsp; RUNNABLE EXAMPLE</span>
@@ -2627,6 +2795,14 @@ python3 verification/verify.py</code></pre></div>
       <tr><td>音の境界と推定</td><td>正解付き素材で、切り出し位置の誤差、ループの継ぎ目、音程のセント誤差、BPM の半分・倍の誤り、拍のずれと漏れを別々に記録する。無音のみなら推定なし。</td></tr>
       <tr><td>再利用</td><td>解析した素材とレート・配置・方式の版が一致するときだけ保存結果を再利用し、手動で直した位置は再解析で上書きしない。</td></tr>
     </tbody>
+    <tbody id="checks-8">
+      <tr><th scope="rowgroup" colspan="2">08　インタラクティブミュージック<a href="#stage-8">実装計画 08 へ</a></th></tr>
+      <tr><td>縦遷移</td><td><a href="#music-clock">探索 → 警戒の例</a>で、打楽器の倍率が 48,000 で 0、54,000 で 0.5、60,000 で 1。最初から音を出した同じ演奏と、60,000 以降の打楽器の位置・乱数・PCM が一致する。伴奏の位置と音量も保つ。</td></tr>
+      <tr><td>横遷移</td><td>戦闘曲の位置 0 は 96,000 で 1 回だけ開始。旧側の音声は 108,000 以降に残らず、旧側の進行イベントは 96,000 以降に届かない。共通トラックは二重にならず、再入場時に古い発音予約が混ざらない。</td></tr>
+      <tr><td>取り消しと割り込み</td><td>警戒を 47,999 または 48,000 で取り消すと開始は 0 件。48,001 で戻す場合は次の拍を待つ。100,000 で探索を要求した場合は 192,000 で開始する。同じ状態の再送で先送りせず、未登録状態で有効な予約を消さない。</td></tr>
+      <tr><td>時計と出力</td><td>一括と可変長ブロックで PCM、各ステム、通知時刻を照合する。90 BPM 固定のトラックを含め、境界で分割しても曲の時計で同時に遷移する。戦闘を予約した 72,000 で曲を 60 BPM に変更した場合は、小節頭が 120,000 に移り、250 ms のフェードは 132,000 で終了する。</td></tr>
+      <tr><td>形式検証の計画</td><td>適用位置が要求位置より前にならないこと、同時刻の開始が 1 回以下であること、取り消した要求が実行されないことを Kani で検査する。0 フレームの遷移、時刻の上限、最新要求への置換、同時に鳴るセクションが最大 2 個という条件も対象にし、入力列の上限と到達条件を記録する。</td></tr>
+    </tbody>
   </table></div>
 </section>
 <section id="dsp">
@@ -2823,14 +2999,14 @@ song.track(tone, "x... .... .... ....")?;</code></pre></div>
   <div class="callout"><strong>現在地　設計レビュー完了・本体の実装前</strong><br>
     動くのはブラウザのデモ、<a href="#layout-order">チャンネルの並べ替え</a>、<a href="#contract-test">発音ログ</a>、<a href="#example">WAV 教材</a>です。<a href="#formal">Kani の保証範囲</a>もこれらの Rust コードに限ります。以下のファイル名・コマンドは本体を作るときの配置と実行例です。</div>
   <h3>最初のリリースに含める範囲</h3>
-  <p><strong>段階 01〜04 を初版の範囲とします。</strong> モノラルとステレオの PCM、文字列と配列の譜面、トラックごとの時計、一括と連続出力を提供します。05 と 06 で入出力と外部制御を広げます。07 の素材解析は 01 の入力形式が決まれば独立して進められます。</p>
+  <p><strong>段階 01〜04 を初版の範囲とします。</strong> モノラルとステレオの PCM、文字列と配列の譜面、トラックごとの時計、一括と連続出力を提供します。05 と 06 で入出力と外部制御を広げます。07 の素材解析は 01 の入力形式が決まれば独立して進められます。08 の<a href="#interactive-music">インタラクティブミュージック</a>は 06 の外部制御を利用します。</p>
   <ol class="flow">
     <li><b><a href="#stage-1">1 小節を出す</a></b>波形を受け取り、指定位置に加算する。</li>
     <li><b><a href="#stage-2">音と譜面を替える</a></b>合成・休符・反転と 2 段階のループ。</li>
     <li><b><a href="#stage-3">時計を分ける</a></b>異なる BPM と先読みを両立する。</li>
     <li><b><a href="#stage-4">連続して鳴らす</a></b>どこで区切っても同じフレームを返す。</li>
   </ol>
-  <p class="note">拡張の着手順　<a href="#stage-5">05　ステムと外部入力</a> → <a href="#stage-6">06　外部制御とダッキング</a>　／　<a href="#stage-7">07　任意の WAV 入力と DSP</a></p>
+  <p class="note">制御の拡張　<a href="#stage-5">05 ステムと外部入力</a> → <a href="#stage-6">06 外部制御とダッキング</a> → <a href="#stage-8">08 縦遷移と横遷移</a><br>素材の準備　<a href="#stage-1">01 PCM 入力</a> → <a href="#stage-7">07 WAV 入力と DSP</a></p>
 
   <h3 id="first-pr">最初の変更で通すコード</h3>
   <p>ルートに Cargo ワークスペース、<code>crates/sequencer</code> に本体を置きます。最初に外部利用者と同じ <code>prelude</code> から次の例をコンパイルします。1 フレームの信号なら、発音が 1 フレームずれた場合も、意図しない音が加わった場合も分かります。</p>
@@ -2856,6 +3032,7 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     <dt>音と譜面</dt><dd><a href="#contract">Tone::trigger と Sequence::next_step</a> だけをそれぞれ必須にします。<code>tone_fn</code>、<code>generate</code>、<code>map_hits</code> を先に使えます。発音のたびに子へ設定を渡し、変更はその枝に限定します。拍をフレームへ換算する処理はエンジンに置きます。</dd>
     <dt>所有権と再実行</dt><dd>曲は登録した音と列を所有します。<code>render_bars</code>、<code>render_bars_to</code>、<code>prepare</code> は曲を消費し、状態を持つクロージャも一度だけ移します。比較用の曲は同じ素材・初期値・シードから作り直します。ミックスとステムを両方取る場合は同じ呼び出しで要求します。</dd>
     <dt>テンポの反映</dt><dd>譜面の変更は指定拍、<code>Apply::NextBar</code> は対象の次の小節頭、即時操作は次に処理できるフレームで反映します。変更前に進んだ拍の端数を保ち、未発音の拍指定だけを再計算します。秒指定、固定 BPM の別トラック、鳴っている音の速度はそのままです。</dd>
+    <dt>音楽の遷移</dt><dd>状態ごとにセクションと各パートの倍率を指定します。セクションが同じなら演奏位置を保ち、異なる場合だけ次のセクションを先頭から開始します。同期の基準は曲の時計です。<a href="#music-requests">予約の変更規則</a>に従います。</dd>
     <dt>周回と余韻</dt><dd>既定は先頭へ戻ります。折り返しでは両端を重ねず、<a href="#loop-mode">A B C D C B</a> が 1 周です。トラックは内側の有限な演奏全体に方式を適用します。連続再生では予約と余韻を保ち、<a href="#tail-rules">Tone ごとに Step で切る指定</a>を選べます。一括出力は指定範囲の終端で切ります。波形の逆再生は発音ごとの指定です。</dd>
     <dt>出力とエラー</dt><dd>一括出力とブロック処理は同じ区間規則 <code>[start, stop)</code> を使います。出力先の不一致は書き込み前にエラーを返し、時計を進めません。発音枠が足りない場合は新しいボイスだけを見送り、発生件数を記録します。<a href="#runtime">アプリ側の処理例</a>ではエラー時に出力を無音にします。</dd>
     <dt>速度と音程</dt><dd>初版の <code>speed</code> は波形を読む速さと音程を一緒に変えます。長さを保つピッチシフトと音程を保つ時間伸縮は追加の再生処理です。未対応時は準備までにエラーを返します。単音を BPM に合わせて自動伸縮する処理は保留します。</dd>
@@ -2899,6 +3076,11 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
       <p>本体の <code>wav</code> 機能はデコードまで。別の <code>crates/sequencer-dsp</code> は PCM を受け取り、等分・ランダム・発音点での分割、ゼロクロス、ループ点、基準音程、BPM と拍位置の候補を返します。どちらのクレートも他方を必須依存にしません。</p>
       <p><strong>完了</strong>　既知の信号で位置と推定誤差を報告し、無音では手入力に戻れます。保存した区間と推定値を解析環境のない再生側で再利用できます。<a href="#checks-7">判定項目 07</a></p>
     </li>
+    <li id="stage-8">
+      <h4>08　ステートに応じてパートとセクションを切り替える</h4>
+      <p>06 の後、任意拡張として <code>arrangement.rs</code> に<a href="#music-api">状態と行き先の登録</a>、<code>transition.rs</code> に予約とフェードの処理を置きます。まず同じセクションでの縦遷移を通し、次に横遷移と再入場を追加します。既存の時計・制御キュー・トラックを使い、07 の解析機能への依存は持たせません。</p>
+      <p><strong>完了</strong>　探索・警戒・戦闘の例を一括と連続出力で再現できます。状態を連続で変えても通知や音が重複せず、取り消した予約が再入場で復活しません。<a href="#checks-8">判定項目 08</a></p>
+    </li>
   </ol>
   <p><strong>その後の拡張</strong>　音程と長さを独立に動かす処理は、遅延・音質・計算量を測ってから再生側に追加します。<a href="#dynamic-mix">HDR を参考にした動的ミックス</a>はダッキング後、ステム出力前の候補です。基本の利用にバス構築は要求しません。デバイス管理、VST ホスト、後段のエフェクトはアプリが担当します。</p>
 
@@ -2917,7 +3099,7 @@ fn first_bar() -&gt; Result&lt;(), Box&lt;dyn std::error::Error&gt;&gt; {
     <li><strong>実際の利用経路をつなぐ。</strong> 01〜04 の判定項目と <code>cargo test -p sequencer --no-default-features</code> を通します。外部から使うコード例、任意のクロージャを含む演奏、実機の処理時間は個別に確認します。同じビルド・素材・初期状態・シード・操作時刻で、ブロック長だけを変えた場合の PCM と発音ログを完全一致で照合します。</li>
     <li><strong>負荷と制限を明記する。</strong> 測定した機器、レート、ブロック長、同時発音数、最大処理時間、枠不足の件数を記録します。48 kHz・256 フレームなら 1 回の期限は約 5.33 ms。対応を表明する条件で期限超過や意図しない欠落があれば、原因を直すか対応範囲を見直します。</li>
   </ol>
-  <p class="note">05〜07 はそれぞれの判定項目を通してから対応機能に加えます。フレーム位置、出力順、エラー時の状態を変える場合は、該当する例・判定項目・検証関数を一緒に更新します。</p>
+  <p class="note">05〜08 はそれぞれの判定項目を通してから対応機能に加えます。フレーム位置、出力順、エラー時の状態を変える場合は、該当する例・判定項目・検証関数を一緒に更新します。</p>
 </section>
 <footer><span>Sequencer &nbsp; / &nbsp; Rust 設計資料</span><a href="#dx">先頭へ戻る ↑</a></footer>
 </main>
