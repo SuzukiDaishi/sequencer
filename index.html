@@ -61,6 +61,9 @@ th,td{vertical-align:top;padding:12px 15px;border-bottom:1px solid var(--border)
 th{background:#edf2ee;font-weight:600;color:#405551}
 tr:last-child td{border:0}
 td:first-child{font-weight:600;min-width:8em}
+@media(min-width:671px){#flow td:first-child{min-width:10em}}
+#duckFigure .slider{flex-wrap:wrap;margin-top:10px;font-size:14px}
+#duckFigure input{min-width:80px}
 td code{font-size:.92em}
 details{border:1px solid var(--border);background:white;border-radius:10px;margin:22px 0;padding:13px 16px}
 summary{cursor:pointer;font-weight:bold;color:var(--accent)}
@@ -125,9 +128,27 @@ pre.long{max-height:68vh}
 #toast{position:fixed;bottom:15px;left:50%;transform:translateX(-50%);font-size:14px;background:var(--ink);color:white;border-radius:8px;z-index:12}
 #toast:not(:empty){padding:10px 16px}
 footer{border-top:1px solid var(--border);margin-top:48px;padding-top:18px;display:flex;justify-content:space-between;font-size:14px}
-nav a.sub{font-size:13px;padding:4px 10px 4px 27px}
+nav a.sub{font-size:13px;padding:3px 8px 3px 22px}
+.gain-sliders{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:18px 0}
+.gain-sliders>div,.gain-row{display:grid;align-items:center;gap:6px;font-size:14px}
+.gain-sliders>div{grid-template-columns:1fr auto}
+.gain-sliders input{width:100%;margin:0;grid-column:1/-1;min-width:0}
+.gain-row{grid-template-columns:5em 1fr 6ch;margin:10px 0}
+.gain-row span,.gain-row i{display:block;height:12px;background:#e7efea;border-radius:4px}
+.gain-row i{background:var(--accent)}
+.gain-row #mixBar{background:#ad4a21}
+.gain-row output{text-align:right}
+#mixFigure button{margin-top:12px}
+@media(max-width:670px){
+.gain-sliders{grid-template-columns:1fr;gap:14px}
+.gain-sliders>div{grid-template-columns:5em 1fr 6ch}
+.gain-sliders input{grid-area:1/2}
+.gain-sliders output{text-align:right;grid-area:1/3}
+#duckFigure svg text{font-size:19px}
+}
+
 #recipes{margin:24px 0 0;display:grid;grid-template-columns:repeat(3,1fr)}
-#integration h4[id]{margin:38px 0 14px;font-size:19px;color:var(--accent)}
+#integration h4[id],#flow h4[id],#dsp h3[id]{margin:38px 0 14px;font-size:19px;color:var(--accent)}
 .scope-tree{margin:14px auto 0;max-width:520px;text-align:center;font-size:15px}
 .scope-tree>div:first-child{border:1px solid #8fc8b9;border-radius:8px;background:var(--pale);padding:9px}
 .branches{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -145,9 +166,10 @@ nav a.sub{font-size:13px;padding:4px 10px 4px 27px}
 .api-index{grid-template-columns:1fr}
 #recipes{display:grid;grid-template-columns:1fr 1fr}
 #recipes button{padding:8px 3px;font-size:13px}
+#recipes button:last-child{grid-column:1/-1}
 .scope-tree{font-size:13px}
-.recipe pre,#integration pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:13px 11px;font-size:12px}
-.recipe .codehead,#integration .codehead{font-size:12px;display:grid;grid-template-columns:1fr auto}
+.recipe pre,#integration pre,#flow pre,#dsp pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:13px 11px;font-size:12px}
+.recipe .codehead,#integration .codehead,#flow .codehead,#dsp .codehead{font-size:12px;display:grid;grid-template-columns:1fr auto}
 }
 @media print{
 #recipes{display:none}
@@ -216,25 +238,33 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#dx" aria-current="location"><span>00</span>最初に書くコード</a>
   <a href="#intro"><span>01</span>1 小節を試す</a>
   <a href="#flow"><span>02</span>発音までの流れ</a>
+  <a href="#output" class="sub"><span>→</span>ステムと出力先</a>
+  <a href="#monitor" class="sub"><span>→</span>イベントと再生状態</a>
   <a href="#patterns"><span>03</span>パターンの書き方</a>
   <b>ENGINE DESIGN</b>
   <a href="#samples"><span>04</span>波形の入力と分割</a>
   <a href="#timing"><span>05</span>時間と発音位置</a>
   <a href="#playback"><span>06</span>速度・音程・逆再生</a>
   <a href="#integration"><span>07</span>Rust API と組み込み</a>
+  <a href="#core" class="sub"><span>→</span>コアと拡張の境界</a>
+  <a href="#mix" class="sub"><span>→</span>音量とステム</a>
   <a href="#tones" class="sub"><span>→</span>音とタイミング</a>
   <a href="#automation" class="sub"><span>→</span>オートメーション</a>
   <a href="#traits" class="sub"><span>→</span>加工とクロージャ</a>
+  <a href="#params" class="sub"><span>→</span>外部パラメーター</a>
+  <a href="#ducking" class="sub"><span>→</span>ダッキングと外部入力</a>
+  <a href="#dynamic-mix" class="sub"><span>→</span>将来の動的ミックス</a>
   <b>HANDS-ON</b>
   <a href="#example"><span>08</span>動かせる Rust コード</a>
   <a href="#testing"><span>09</span>検証と設計課題</a>
+  <a href="#dsp"><span>10</span>オフライン DSP</a>
 </nav>
 </aside>
 <main>
 <section id="dx">
   <div class="kicker">00 &nbsp; / &nbsp; DEVELOPER EXPERIENCE <span class="tag">未実装の API 案</span></div>
   <h1>音声シーケンサーの設計</h1>
-  <p class="lead">手元の波形と、鳴らしたいリズムを書く。毎回違う音にしたくなったら、リズムはそのままに、音の選び方だけを差し替えます。</p>
+  <p class="lead">Rust で波形とリズムを組み合わせ、音を作るためのライブラリです。まずは 1 音を置き、必要に応じて音量調整や外部からの操作を加えます。</p>
   <div class="switches" id="recipes" role="group" aria-label="利用コードの例を切り替える">
     <button aria-pressed="true" aria-controls="basic">まず 1 音</button>
     <button aria-pressed="false" aria-controls="cycle">交互に鳴らす</button>
@@ -242,6 +272,9 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
     <button aria-pressed="false" aria-controls="fnRecipe">クロージャで書く</button>
     <button aria-pressed="false" aria-controls="shape">音を滑らかに変える</button>
     <button aria-pressed="false" aria-controls="notify">アプリに通知する</button>
+    <button aria-pressed="false" aria-controls="mixRecipe">3 段階の音量</button>
+    <button aria-pressed="false" aria-controls="knobRecipe">つまみで操作する</button>
+    <button aria-pressed="false" aria-controls="duckRecipe">ダッキングする</button>
   </div>
   <div class="recipe" id="basic">
     <div class="snippet"><div class="codehead"><span>Rust 案 · 1 小節を PCM にする</span><button data-copy="basicCode">コピー</button></div>
@@ -311,8 +344,43 @@ song.track(tone, "x... .... x... ....")?;
 let (mut control, mut engine) = song.prepare(32)?;</code></pre></div>
     <p><strong>同じ時刻に発音と通知を予約します。</strong> 準備しただけでは音も通知も発生しません。アプリが再生を開始し、出力を進めると通知を取り出せます。<a href="#runtime">再生開始から関数呼び出しまでを見る</a></p>
   </div>
+  <div class="recipe" id="mixRecipe" hidden>
+    <div class="snippet"><div class="codehead"><span>Rust 案 · Tone、シーケンス、マスター</span><button data-copy="mixRecipeCode">コピー</button></div>
+<pre><code id="mixRecipeCode">let drums = song.track(kick.gain(0.5)?, "x... x... x... x...")?;
+song.set(drums.gain(), 0.8)?;
+song.set(song.master_gain(), 0.75)?;
+
+let pcm = song.render_bars(1)?;</code></pre></div>
+    <p>キックはステムで 0.4 倍、ミックスで 0.3 倍になります。<a href="#mix">音量を動かして違いを見る</a></p>
+  </div>
+  <div class="recipe" id="knobRecipe" hidden>
+    <div class="snippet"><div class="codehead"><span>Rust 案 · 再生中のキックを外から動かす</span><button data-copy="knobRecipeCode">コピー</button></div>
+<pre><code id="knobRecipeCode">let level = song.param(1.0, 0.0..=2.0)?;
+song.track(kick.gain(level)?, "x... x... x... x...")?;
+let (mut control, mut engine) = song.prepare(32)?;
+
+// アプリが再生中に、10 ms かけて半分にする
+control.set(level, 0.5, Smooth::linear(ms(10)))?;</code></pre></div>
+    <p>1 回の操作で、すでに鳴っているキックにも反映できます。<a href="#params">外部公開とフレーム指定を見る</a></p>
+  </div>
+  <div class="recipe" id="duckRecipe" hidden>
+    <div class="snippet"><div class="codehead"><span>Rust 案 · 外部の波形が大きいときだけベースを下げる</span><button data-copy="duckRecipeCode">コピー</button></div>
+<pre><code id="duckRecipeCode">let key = song.input_track("external")?;
+let bass = song.track(bass_tone, bass_pattern)?;
+song.duck(bass, key, Duck::default())?;
+
+let targets = Tracks::only([bass]).with_input(key, &amp;recorded);
+let stems = song.render_bars_to(4, targets)?;</code></pre></div>
+    <p>録音した 4 小節の波形を判定に使い、ベースだけを書き出します。<a href="#ducking">ダッキングの図</a>と<a href="#external-input">ライブ入力の例</a>を確認できます。</p>
+  </div>
   <p class="note">各例は独立した利用イメージです。短い例では prelude の読み込みと曲・音源の準備を省略しています。ここでは 4/4 拍子・モノラル出力を既定とし、<code>?</code> を使える関数内を想定しています。動かせる教材は<a href="#contract-test">発音順の検証</a>と<a href="#example">WAV 出力</a>です。</p>
-  <div class="row noprint"><a class="button primary" href="#integration">API の設計を読む ↓</a><a class="button" href="#intro">1 小節を試聴</a><a class="button" href="#traits">加工とクロージャ</a></div>
+  <div class="row noprint">
+    <a class="button primary" href="#core">コアと拡張の境界 ↓</a>
+    <a class="button" href="#intro">1 小節を試聴</a>
+    <a class="button" href="#integration">API 一覧</a>
+    <a class="button" href="#output">トラック別入出力</a>
+    <a class="button" href="#dsp">オフライン解析</a>
+  </div>
 </section>
 <section id="intro">
   <span class="chapter">01 &nbsp; / &nbsp; STEP SEQUENCER</span>
@@ -382,11 +450,165 @@ let (mut control, mut engine) = song.prepare(32)?;</code></pre></div>
     </table></div>
     <p class="note">上から時間順に表示します。「前から継続」は、そのステップの先頭で前の音の再生区間が残っている場合です。音量が小さくても、区間内なら表示します。<a href="#intro">パターンを編集する ↑</a></p>
   </details>
-  <h3>二つの出力方法</h3>
-  <div class="pair">
-    <div><h4>ファイルに書き出す</h4><p>1 小節分の配列をゼロで埋め、各音を開始位置から足し込みます。最後に全体を 16 ビット整数へ変換し、WAV ヘッダーと一緒に保存します。第 8 章はこの方法です。</p></div>
-    <div><h4>アプリ内で再生する</h4><p>アプリが要求した数百フレームずつを生成します。ブロックの終わりで音が残っていたら、ボイスの読み取り位置を次の呼び出しへ引き継ぎます。第 5・7 章の設計案です。</p></div>
+  <h3 id="output">出力は一括と可変長ブロックの 2 通り</h3>
+  <p>どちらも浮動小数点の PCM を渡します。通常は全体をミックスし、必要ならトラックごとに取り出せます。ファイル形式への変換、後段のエフェクトやデバイスへの送信はアプリ側に任せます。</p>
+  <div class="api-index">
+    <a href="#track-outputs">ミックスとトラック別出力</a>
+    <a href="#stem-io">ブロックとループ全体の入出力</a>
+    <a href="#plugin-output">VST 音源の出力バス</a>
+    <a href="#output-events">時刻付きイベント</a>
+    <a href="#monitor">Tone の再生状態</a>
+    <a href="#worklet">WASM / AudioWorklet</a>
+    <a href="#params">パラメーター操作</a>
+    <a href="#external-input">外部入力でダッキング</a>
   </div>
+  <div class="pair">
+    <div><h4>一括で取得</h4><p><code>song.render_bars(1)?</code> でアプリが所有する <code>Vec&lt;f32&gt;</code> を受け取ります。48 kHz、120 BPM、4/4 の 1 小節なら、モノラルで 96,000 個です。</p></div>
+    <div><h4>必要な長さだけ生成</h4><p><code>engine.render(out)</code> が、今回渡された <code>&amp;mut [f32]</code> を先頭から埋めます。長さは毎回変えられます。出力後もバッファはアプリが所有します。</p></div>
+  </div>
+  <p>1 フレームは同じ時刻の全チャンネルをまとめた単位です。複数フレームをひとまとまりで渡す単位をブロックと呼びます。以下は既定のモノラル出力です。入力がステレオでも、出力のチャンネル数は別に決めます。</p>
+  <h4 id="track-outputs">ミックスとトラック別出力を選ぶ</h4>
+  <p>一括かブロックかは「どれだけ取り出すか」、ミックスかトラック別かは「どの音を取り出すか」の指定です。トラックごとに曲を最初から再生し直すと、ランダムな演奏や外部入力が揃わない場合があります。<strong>同じ時間範囲を一度だけ生成し、混ぜる前に分けます。</strong></p>
+  <div class="tbl"><table>
+    <thead><tr><th>出力先</th><th>一括生成</th><th>可変長ブロック</th></tr></thead>
+    <tbody>
+      <tr><td>ミックス</td><td>1 本の Vec を返す</td><td>1 本の出力先を埋める</td></tr>
+      <tr><td>トラック別</td><td>トラック ID ごとの Vec を返す</td><td>ID と対応する複数の出力先を同時に埋める</td></tr>
+    </tbody>
+  </table></div>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 出力先の指定だけを切り替える</span><button data-copy="stemCode">コピー</button></div>
+<pre><code id="stemCode">let kick_id = song.track(kick, "x... .... x... ....")?;
+let snare_id = song.track(snare, ".... x... .... x...")?;
+
+// 一括の場合。曲の同じ範囲をトラック別に取り出す
+let stems = song.render_bars_to(1, Tracks::only([kick_id, snare_id]))?;
+let kick_pcm: &amp;[f32] = stems.get(kick_id)?;
+
+// 別の利用例。出力先は今回の要求と同じフレーム数のスライス
+let mut io = BlockIo::new([
+    (kick_id, kick_out),
+    (snare_id, snare_out),
+]);
+engine.render_to(&amp;mut io)?;</code></pre></div>
+  <p>短い書き方の <code>render_bars</code> と <code>render</code> は既定のミックス出力です。トラック別では、トラック音量、オートメーション、設定した場合は<a href="#ducking">ダッキング</a>まで反映し、<a href="#mix">マスターを掛ける前</a>の信号を取り出します。コンプやフィルターは受け取った側で自由に掛けます。</p>
+  <ul>
+    <li>各トラックの出力は同じレート、同じ開始時刻、同じ長さで揃えます。発音のない期間も余韻があれば継続し、音がなければゼロを埋めます。</li>
+    <li>出力先を選んでも曲の進み方は変えません。無効な ID、重複、長さの不一致は書き込みや時計の更新前に検査します。ミックスとステムを同時に取る場合は、出力指定に一括なら <code>.with_mix()</code>、ブロックなら <code>.with_mix(mix_out)</code> を追加します。ミックスにはステムとして選ばなかったトラックも入ります。</li>
+    <li>一つのトラックの左右チャンネルと、別々の二つのトラックは区別します。ステレオ対応時も、全チャンネルを生成してから再生位置を進めます。</li>
+  </ul>
+  <h4 id="stem-io">トラック別の入出力を、1 ブロックでもループ全体でも扱う</h4>
+  <p>ここでは各トラックを個別に取り出した音を便宜上「ステム」と呼びます。複数のトラックをまとめたグループの書き出しは将来の拡張です。トラックに PCM を渡したいときは、通常の音源トラックに加えて任意の入力トラックを登録します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>単位</th><th>入力</th><th>出力</th></tr></thead>
+    <tbody>
+      <tr><td>可変長ブロック</td><td>ID ごとに今回分の読み取り専用スライスを渡す。</td><td>同じ長さの書き込み先に各トラックを出力。終了位置から次回を継続。</td></tr>
+      <tr><td>ループ全体</td><td>指定したループ 1 周の PCM を ID ごとに渡す。</td><td>1 周分の同じ範囲を各トラックの Vec として返す。必要なら保存や再入力が可能。</td></tr>
+    </tbody>
+  </table></div>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 入力がある場合だけ入出力の対応を渡す</span><button data-copy="stemIoCode">コピー</button></div>
+<pre><code id="stemIoCode">let backing = song.input_track("backing")?;
+let kick_id = song.track(kick, pattern)?;
+
+// 一括。指定した 4 小節のループを 1 周だけ出力
+let targets = Tracks::only([backing, kick_id])
+    .with_input(backing, &amp;loop_pcm);
+let stems = song.render_bars_to(4, targets)?;
+
+// 別の利用例。今回のブロックだけをアプリから借りる
+let mut io = BlockIo::new([
+    (backing, backing_out),
+    (kick_id, kick_out),
+]).with_input(backing, input);
+engine.render_to(&amp;mut io)?;</code></pre></div>
+  <p>入力は出力レートに合わせた PCM を借ります。入力トラックでは受け取った PCM にトラック音量などを適用し、通常の Tone はそのまま生成します。<a href="#external-input">外部入力をサイドチェーンのキーとして使う</a>こともできます。未接続の入力は無音、指定済みの長さや配置の不一致はエラーとします。リアルタイム中の自動リサンプリングや、同じブロック内で出力を自分の入力に戻す配線は対象外です。</p>
+  <p>長さはループの開始を含み終端を含まない 1 周分です。4/4・120 BPM・48 kHz の 4 小節なら 8 秒、各トラック 384,000 フレームです。途中でテンポが変わる場合は曲のテンポ設定から出力長を先に求めます。曲頭以外の範囲は <code>song.render_loop_to(range, targets)?</code> で指定する案です。曲頭から同じ状態を再現して範囲の手前を読み飛ばす場合、手前の入力も必要です。ライブ入力だけで事後の再現はできないため、再利用するときは入力も録音します。</p>
+  <p>一括出力の既定ではループ末尾の余韻を切ります。連続演奏では音源の状態を保ったまま次の周に進みます。前の周から音が残る演奏を切り出す場合は、必要な周数を再生してから対象の 1 周を記録します。</p>
+  <h4 id="plugin-output">シーケンサーを VST 音源にする</h4>
+  <p>DAW がホストになり、シーケンサーを組み込んだプラグインが音を返します。プラグイン側でレート、再生位置、テンポ、今回のフレーム数を受け取り、あらかじめ用意した出力バスにトラックを割り当てます。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>構成例</th><th>プラグインから DAW への出力</th></tr></thead>
+    <tbody>
+      <tr><td>通常</td><td>メイン出力に全トラックのミックスを送る。</td></tr>
+      <tr><td>個別</td><td>キックを出力 1、スネアを出力 2 へ送る。DAW のキック側だけにコンプを掛けられる。</td></tr>
+    </tbody>
+  </table></div>
+  <p>バスの名称や数、使えるチャンネル配置の交渉はプラグイン側で扱います。個別出力に送った音を同時にメインへ重複して送らない設定を既定とします。バスは DAW との接続先で、曲を組む利用者が管理する必要はありません。ホストが個別出力を有効にしていない場合の割り当ては再生前に確定します。</p>
+  <h4 id="output-events">同じ演奏からイベントも受け取る</h4>
+  <p>音声と通知は別々に受け取ります。通知にはトラック ID、イベントの識別子、曲の再生開始からの出力フレーム位置を付けます。ブロック処理では、そのブロックの先頭から数えた位置も参照できます。音をミックスしても、どのトラックから来た通知かは失いません。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · キックの発音指示と同時に通知する</span><button data-copy="trackEventCode">コピー</button></div>
+<pre><code id="trackEventCode">let kick_id = song.track(kick.layer(Event::new("flash")), pattern)?;
+
+// アプリ側の更新ループ。音声をもう一度生成する必要はない
+while let Some(event) = control.next_event() {
+    if event.track_id() == kick_id &amp;&amp; event.name() == "flash" {
+        ui.flash_at(event.frame());
+    }
+}</code></pre></div>
+  <p><code>layer</code> は同時に 2 つの処理を呼ぶので、キック側が何も鳴らさない場合でも通知します。実際にボイスが開始したかを知りたいときは<a href="#monitor">次の監視機能</a>を使います。</p>
+  <p>例えばフレーム 23,808 から 256 フレームを出力し、24,000 で発音したとき、ブロック内の位置は 192 です。先読みで候補を生成した段階では通知しません。区間の終端ちょうどの通知は次のブロックに属します。出力バスが複数でも、同じイベントを二重に配信しません。</p>
+  <p>一括生成では、出力指定に <code>.with_events()</code> を加えた場合だけ、結果の <code>.events()</code> から時刻付きのイベント一覧を取得できる案です。実時間再生では<a href="#runtime">通知キュー</a>を使います。独自のイベントが自動的に VST のイベントになるわけではないため、DAW へ渡す場合はプラグイン側で対応する形式へ変換します。</p>
+
+  <h4 id="monitor">任意の Tone だけ、今も再生中か確認する</h4>
+  <p>「発音した瞬間」と「今も鳴っているか」は別です。休符に入っても前のキックの余韻は続きます。<code>Event</code> はある瞬間の合図、<code>watch</code> は選んだ Tone の継続状態を知るための拡張とします。通常の <code>Tone</code> に必須メソッドは追加しません。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 監視したい音にだけハンドルを付ける</span><button data-copy="watchCode">コピー</button></div>
+<pre><code id="watchCode">let (kick, meter) = kick.watch();
+let drums = song.track(kick.layer(hat), pattern)?;
+
+// アプリ側から、最後に出力した時点の状態を読む
+let state = meter.snapshot();
+if state.active_voices() &gt; 0 {
+    ui.light_on(drums);
+} else {
+    ui.light_off(drums);
+}</code></pre></div>
+  <p><code>kick.watch()</code> はキックだけ、<code>kick.layer(hat).watch()</code> は両方を監視します。各ボイスの開始・終了はエンジンが把握するため、監視用の識別子を付けたボイスに限って集計します。音声を伴わない通知は数えません。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>時刻</th><th>180 ms のキックを連打</th><th>残っているボイス</th><th>状態</th></tr></thead>
+    <tbody>
+      <tr><td>0 ms</td><td>1 音目を開始</td><td>1</td><td>再生中</td></tr>
+      <tr><td>125 ms</td><td>2 音目を開始</td><td>2</td><td>再生中</td></tr>
+      <tr><td>180 ms</td><td>1 音目が終了</td><td>1</td><td>再生中</td></tr>
+      <tr><td>305 ms</td><td>2 音目が終了</td><td>0</td><td>停止</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>再生中とはボイスが生きていることです。波形の無音部分、音量 0、後段エフェクトの残響、実際のスピーカー出力の大きさは判定に使いません。</li>
+    <li>必要な場合のみ、開始・終了・強制停止の通知に Tone、トラック、ボイスの ID と出力時刻を付けます。チョークでフェード中なら終了まで数え、停止やシーク時に破棄したボイスも集計から外します。</li>
+    <li>ブロックの途中だけ鳴った短音は、終了時の状態だけでは検出できません。瞬間の通知と最新状態を使い分け、通知が欠落しても次の状態取得で表示を復旧できるようにします。</li>
+    <li>状態には出力時刻を添えます。音声側が先に処理しているため、実際の再生に画面を合わせるときは出力遅延を考慮します。</li>
+  </ul>
+  <h4>ネイティブアプリで Vec を使い回す</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 要求が作業領域より長ければ分けて処理</span><button data-copy="blockCode">コピー</button></div>
+<pre><code id="blockCode">let mut scratch = vec![0.0_f32; 512]; // 初期化時に一度だけ確保
+
+// ホストから今回分の出力先を受け取る
+audio_output.on_buffer(move |out: &amp;mut [f32]| {
+    for part in out.chunks_mut(scratch.len()) {
+        let block = &amp;mut scratch[..part.len()];
+        engine.render(block);
+        part.copy_from_slice(block);
+    }
+});</code></pre></div>
+  <p>512 は作業領域の容量例です。例えば 700 フレームの要求なら 512 と 188 に分けます。入出力の形式が同じなら、出力先へ直接書く方がコピーを省けます。後から保持したいときだけ、アプリ側で所有する領域に移します。</p>
+  <h4 id="worklet">WebAssembly と AudioWorklet</h4>
+  <p>この案では、音声生成用の WebAssembly インスタンスをワークレット側に置きます。初期化時に PCM と設定を渡し、再生中は変更指示を送ります。音声ブロックごとにメインスレッドとメッセージを往復する必要はありません。</p>
+  <div class="snippet"><div class="codehead"><span>JavaScript 案 · モノラルの AudioWorkletProcessor 内</span><button data-copy="workletCode">コピー</button></div>
+<pre><code id="workletCode">// 初期化時に wasm と固定長の Float32Array ビューを用意する。
+// this.pcm は Wasm の出力領域を参照し、長さは 1 以上。
+process(_inputs, outputs) {
+    const out = outputs[0]?.[0];
+    if (!out) return true;
+
+    for (let offset = 0; offset &lt; out.length;) {
+        const n = Math.min(this.pcm.length, out.length - offset);
+        this.wasm.render_mono(n); // このアプリの橋渡し関数
+        for (let i = 0; i &lt; n; i++) out[offset + i] = this.pcm[i];
+        offset += n;
+    }
+    return true;
+}</code></pre></div>
+  <p>実際の <code>out.length</code> と AudioContext のレートを使います。<code>render_mono</code> は Rust の出力バッファを確保済みの Wasm メモリに置くためのアプリ側の関数です。再生中のメモリ拡張や Vec の再確保でビューが無効にならないよう、準備時に容量を確定します。複数出力では、同じ時刻に生成した各トラックを対応する出力ポートにコピーします。</p>
+  <p class="note">ここまでの入出力は設計例です。VST や AudioWorklet への接続機能は未実装です。</p>
 </section>
 <section id="patterns">
   <span class="chapter">03 &nbsp; / &nbsp; PATTERNS</span>
@@ -476,6 +698,7 @@ fn clip(pcm: &amp;Arc&lt;[f32]&gt;, rate: u32, r: Range&lt;usize&gt;) -&gt; Opti
 }</code></pre></div>
   <p><code>Arc::clone</code> で共有するのは読み取り専用データです。PCM 本体を区間ごとに複製せず、呼び出し側が元の参照を手放しても波形を保持できます。短い区間しか使わない場合も元の録音全体がメモリに残る点には注意が必要です。</p>
   <h3>読み込み・分割で決めること</h3>
+  <p>単音の自動検出、自然なループ位置の探索、基準音程の推定は<a href="#dsp">第 10 章の独立した解析機能</a>として設計します。</p>
   <ol>
     <li><strong>WAV の解釈。</strong> チャンネル数、レート、整数か浮動小数点かを確認します。符号付き 16 ビットなら <code>sample as f32 / 32768.0</code> で正規化できます。圧縮形式など未対応の入力は形式を示して返します。</li>
     <li><strong>チャンネルの扱い。</strong> ステレオの交互配置なら、フレーム <code>i</code> の左右は配列の <code>2*i</code> と <code>2*i+1</code>。逆再生は左右を一組で行います。モノラル化する場合は左右の平均を取るなど、変換方針を明示します。</li>
@@ -570,14 +793,84 @@ assert_eq!(read_mono(&amp;[0.0, 1.0], 0.25), Some(0.25));</code></pre></div>
   <p>最初に覚えるのは <code>song.track(何を, いつ)?</code> です。まずは波形と文字列を渡します。次に<a href="#wrap">既存の音を包む</a>、<a href="#generate">発音間隔を作る</a>、<a href="#closures">クロージャを組み合わせる</a>の順に試せます。独自の型は、ルールに名前を付けて再利用したいときに定義できます。</p>
   <div class="callout warn"><strong>設計レビュー用の草案です。</strong> 以下は採用したい機能と、その書き方の提案です。クレート名、型名、既定値、境界での動作は試作で検証します。コード例は個別の抜粋で、同名の変数は各例で用意したものとします。</div>
   <div class="api-index">
+    <a href="#core">基本構造と拡張の境界</a>
+    <a href="#mix">Tone・シーケンス・マスターの音量</a>
     <a href="#input">7.1　PCM と WAV の入力</a>
     <a href="#tones">7.2　発音ごとの音選び</a>
     <a href="#sequences">7.3　タイミングと入れ子</a>
     <a href="#automation">7.4　音の変化と BPM</a>
     <a href="#traits">7.5　加工・生成とクロージャ</a>
     <a href="#runtime">7.6　アプリへの組み込み</a>
+    <a href="#params">7.7　外からパラメーターを操作する</a>
+    <a href="#ducking">7.8　ダッキングと外部入力</a>
+    <a href="#dynamic-mix">7.9　将来の動的ミックス</a>
+    <a href="#testing">実装前に検証する項目</a>
   </div>
-  <h3>なぜこの分け方にするのか</h3>
+  <h3 id="core">コアに残すもの、必要なときに足すもの</h3>
+  <p>シーケンサーが曲の時計とトラックを持ちます。<code>song.track(tone, sequence)?</code> は「何を鳴らすか」と「いつ鳴らすか」を組にして、トラックを 1 本作ります。同じ譜面を別の音で使えるように、音量やボイスの状態は譜面の外に持たせます。</p>
+  <div class="pair">
+    <div><h4>音源トラック</h4><p>Sequence が次の間隔と発音の有無を返し、予定時刻に Tone が呼ばれます。複数のボイスを同時に鳴らしたり、通知だけを出したりできます。</p></div>
+    <div><h4>入力トラック</h4><p>録音やライブ入力をそのまま受け取ります。発音の合図は不要です。音源トラックと同じように音量を変え、ダッキングのキーにも使えます。</p></div>
+  </div>
+  <p><strong>コアは、全トラックの時刻を揃え、同じ処理を二重に行わずに再生する役割を担います。</strong> たとえば鳴り始めた音の音量を後から変えるには、ボイスを動かす側がその値を読める必要があります。そこで値の参照と時刻の反映だけを共通にし、誰がどうやって値を決めるかは分けます。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>置き場所</th><th>持たせる責務</th><th>使う側から見えるもの</th></tr></thead>
+    <tbody>
+      <tr><td>再生のコア</td><td>出力時計、発音順、ボイスの寿命、トラックごとの PCM の生成と加算。必要な値だけフレームごとに更新する。</td><td>PCM と譜面を渡して再生。<a href="#contract">Tone と Sequence</a> は各 1 メソッド。</td></tr>
+      <tr><td>任意の拡張</td><td>音の選び方、カーブ、平滑化、外部入力、ステム、ボイス監視、ダッキング。</td><td>必要なハンドルや設定だけを追加。音量を固定するだけならパラメーター登録は不要。</td></tr>
+      <tr><td>アプリとプラグイン</td><td>デバイス、VST のパラメーターとバス、Wasm メモリ、画面、後段のエフェクト。</td><td>公開するつまみと入出力先を選ぶ。</td></tr>
+      <tr><td>素材の準備</td><td>ファイルの読み込みと<a href="#dsp">オフライン解析</a>。演奏に必要な PCM と確定した区間を渡す。</td><td>手持ちの PCM があれば省略できる。</td></tr>
+    </tbody>
+  </table></div>
+  <p>これは責務の分け方です。拡張ごとにクレートや trait を作る必要はありません。数値を変更するなら <a href="#params">パラメーター</a>、別トラックの音に反応して音量を下げるなら <a href="#ducking">ダッキング</a>を選びます。数値の制御に音声トラックを用意する必要も、音量の検出結果を毎フレーム外へ送る必要もありません。</p>
+  <details>
+    <summary>実装を小さく保つ処理順</summary>
+    <ol>
+      <li><strong>準備時。</strong> 参照する ID と範囲を検査し、使用するパラメーター、ボイス、監視対象、ダッキングに必要な領域だけを用意します。</li>
+      <li><strong>出力フレームの開始。</strong> 時刻が来た変更を適用し、共有される値を 1 回だけ計算します。発音予定の Tone を呼びます。発音数が増えても平滑化の進み方は変えません。</li>
+      <li><strong>トラックの生成。</strong> 各トラックの音源はボイスの和か外部 PCM のどちらかです。全トラックの通常のゲインまで計算し、必要ならキーの音量から対象の減衰量を決めます。</li>
+      <li><strong>出力。</strong> 各トラックをステムとして取り出し、その合計にマスターのゲインを掛けます。監視と通知を更新して時計を 1 フレーム進めます。状態を保ったまま反復し、一括出力もこの処理を使います。</li>
+    </ol>
+    <p>これは結果を定義する順序です。一定の値が続く区間はまとめて計算できます。可変長バッファを扱うのはエンジンとその接続先に限ります。</p>
+  </details>
+  <h3 id="mix">音量を決める場所は 3 か所</h3>
+  <p>「このキックだけ」「このリズム全体」「曲全体」の順で考えます。ゲインは 1 が元の大きさ、0 が無音の倍率です。初期値はすべて 1 です。バスを作ったり接続したりする手順はありません。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · キックとハットを重ねて曲全体の音量を決める</span><button data-copy="levelCode">コピー</button></div>
+<pre><code id="levelCode">let mut song = Sequencer::new(48_000, 120.0)?;
+
+let pair = kick.gain(0.5)?.layer(hat);           // キックだけ
+let drums = song.track(pair, "x... x... x... x...")?;
+song.set(drums.gain(), 0.8)?;                   // このシーケンス全体
+song.set(song.master_gain(), 0.75)?;            // 曲のミックス全体
+
+let pcm = song.render_bars(1)?;</code></pre></div>
+  <p>キックのステムへの寄与は 0.5 × 0.8 = 0.4 倍、ハットは 0.8 倍です。ミックスではさらにマスターを掛けるため、キックは 0.3 倍、ハットは 0.6 倍です。両者は同じトラックなのでステムは 1 本です。別々に書き出す場合は 2 本のトラックに分けます。</p>
+
+  <figure class="sheet" id="mixFigure">
+    <div class="fig">GAIN &nbsp; / &nbsp; キックだけを追う</div>
+    <div class="gain-sliders">
+      <div><label for="toneGain">Tone</label><output id="toneRead" for="toneGain">0.50</output><input type="range" min="0" max="100" value="50" id="toneGain"></div>
+      <div><label for="trackGain">Track</label><output id="trackRead" for="trackGain">0.80</output><input type="range" min="0" max="100" value="80" id="trackGain"></div>
+      <div><label for="masterGain">Master</label><output id="masterRead" for="masterGain">0.75</output><input type="range" min="0" max="100" value="75" id="masterGain"></div>
+    </div>
+    <div class="gain-row">ステム <span><i id="stemBar"></i></span><output id="stemValue" for="toneGain trackGain">0.400</output></div>
+    <div class="gain-row">ミックス <span><i id="mixBar"></i></span><output id="mixValue" for="toneGain trackGain masterGain">0.300</output></div>
+    <figcaption>キックの元の振幅が 1 の瞬間を仮定します。Master を 0 にすると、ステムの値を保ったままミックスだけが無音になります。ここではほかの音の加算とダッキングを省いています。<br><button type="button" id="resetGain">例の値に戻す</button></figcaption>
+  </figure>
+  <div class="tbl"><table>
+    <thead><tr><th>調整する場所</th><th>作用する範囲</th><th>操作の例</th></tr></thead>
+    <tbody>
+      <tr><td>Tone</td><td>包んだ音だけ。重ねる前と後で範囲を選べる。</td><td><code>kick.gain(0.5)?</code></td></tr>
+      <tr><td>シーケンスの音量</td><td>その譜面を演奏するトラック全体。途中から変えると残っている余韻にも効く。</td><td><code>drums.gain()</code></td></tr>
+      <tr><td>マスター</td><td>全トラックを加算したミックス。ステム、サイドチェーンの判定、発音状態はそのまま。</td><td><code>song.master_gain()</code></td></tr>
+    </tbody>
+  </table></div>
+  <p><code>song.set</code> で準備前の初期値を指定します。再生中は同じハンドルを <a href="#params"><code>control.set</code></a> に渡します。マスターのハンドルも <code>prepare</code> の前に取り出せます。譜面の一打だけにアクセントを付ける場合は <a href="#sequences">velocity</a> を使います。</p>
+  <h4>サイドチェーンの音量を変えるとき</h4>
+  <p>たとえばキックの聴こえ方はそのままに、弱いキックでもベースが下がるようにします。<code>key_gain</code> は判定用に読む振幅だけに掛けます。<code>depth_db</code> は反応したときにベースを何 dB 下げるかです。両者は<a href="#ducking">ダッキングを設定した場合</a>だけ使います。</p>
+  <div class="callout"><strong>音の流れを追う例</strong><br>トラックのゲインを掛けた後のキックが 0.2 なら、検出ゲインを 2 にすると判定値は 0.4。しきい値 0.25 を超えます。キック自体は 0.2 のままです。ベース側は指定した時間をかけて音量が下がり、その結果がステムにもミックスにも入ります。</div>
+  <p>出力の関係は <code>mix = master × sum(全ステム)</code> です。各フレームの値をそのまま足し、暗黙の正規化やクリッピングは行いません。合計が ±1 を越えることがあるため、整数 WAV などへ変換するときはアプリでレベルを調整します。<a href="#dynamic-mix">将来の動的ミックス</a>を使う場合もこの関係を保ちます。</p>
+  <h3>音の選び方と発音時刻を分ける理由</h3>
   <p>たとえば、スネアを「毎回違う音にする」と「毎回違う時刻に鳴らす」は独立した操作です。両方を一つの専用型にまとめてしまうと、音の選び方と時刻の組み合わせごとに型が増えます。</p>
   <div class="snippet"><div class="codehead"><span>Rust 案 · 同じスネアで片方ずつ差し替える</span><button data-copy="api1">コピー</button></div>
 <pre><code id="api1">song.track(snare, ".... x... .... x...")?;  // 一つの音を固定の位置に
@@ -591,7 +884,7 @@ song.track(random_tone, random_grid)?;     // 両方をランダムに</code></p
       <tr><td>Sample</td><td>変更しない PCM と素材のレート・チャンネルを保持する。</td><td>数値の配列から作る。</td></tr>
       <tr><td>Tone</td><td>1 回の合図に応じて、音の開始やアプリへの通知を指示する。</td><td>Sample をそのまま渡す。</td></tr>
       <tr><td>Sequence</td><td>発音か休みかを決め、次までの長さを拍や秒で返す。</td><td>1 小節分の文字列を渡す。</td></tr>
-      <tr><td>Track</td><td>Tone を Sequence またはライブ入力に結び、音量などの制御先になる。</td><td>track が返す ID は制御するときだけ保持する。</td></tr>
+      <tr><td>Track</td><td>Tone と Sequence の組、または外部 PCM を受け持ち、音量などの制御先になる。</td><td>track が返す ID は制御するときだけ保持する。</td></tr>
       <tr><td>Transport</td><td>現在位置、拍子、BPM、進行方向を共有する。</td><td>曲の生成時に BPM を指定する。</td></tr>
       <tr><td>Automation</td><td>経過時間または拍位置からパラメーター値を求める。</td><td>必要な値だけ定数からランプに替える。</td></tr>
       <tr><td>Voice</td><td>発音後の読み取り位置、フェード、個別の変化を保持する。</td><td>通常はエンジンに任せる。</td></tr>
@@ -767,8 +1060,8 @@ song.automate(drums.gain(), gain)?;
 let (mut control, mut engine) = song.prepare(32)?;
 control.start()?;
 // アプリの操作で、鳴っている音も含め 200 ms かけて半速に
-control.ramp(drums.speed(), 0.5, ms(200))?;</code></pre></div>
-  <p><code>song.automate</code> は音を持たない制御専用のトラックを登録します。上のゲインは曲頭で 0.2、2 拍後に 0.6、4 拍後に 1.0 です。<code>ramp</code> は操作時点の値から指定時間をかけて移動します。途中で次の操作が届いたときも、その時点の値から滑らかに再開します。</p>
+control.set(drums.speed(), 0.5, Smooth::linear(ms(200)))?;</code></pre></div>
+  <p><code>song.automate</code> は音を持たない制御専用のトラックを登録します。上のゲインは曲頭で 0.2、2 拍後に 0.6、4 拍後に 1.0 です。<code>Smooth::linear</code> は操作時点の値から指定時間をかけて移動します。途中で次の操作が届いたときも、その時点の値から滑らかに再開します。</p>
   <div class="tbl"><table>
     <thead><tr><th>指定</th><th>起点</th><th>向いている操作</th></tr></thead>
     <tbody>
@@ -778,7 +1071,7 @@ control.ramp(drums.speed(), 0.5, ms(200))?;</code></pre></div>
       <tr><td>カーブ</td><td>曲頭または発音時</td><td>複数の通過点を指定して同じ動きを再現する。</td></tr>
     </tbody>
   </table></div>
-  <p>連続入力には <code>control.smooth(drums.gain(), ms(10))?</code> のような指定を検討します。指数平滑なら 10 ms は時定数で、1 時定数後に差の約 63％が埋まります。正確に 10 ms 後に着地したいなら線形ランプが適しています。自動制御と手動操作が同じ値を同時に動かす場合の優先順位は、試作前に決める課題です。</p>
+  <p>連続入力には <code>control.set(drums.gain(), 0.8, Smooth::exp(ms(10)))?</code> のように指定します。指数平滑なら 10 ms は時定数で、1 時定数後に差の約 63％が埋まります。正確に 10 ms 後に着地したいなら線形ランプが適しています。同じ値に複数の操作が届く場合の規則は<a href="#smoothing">7.7 節</a>で扱います。</p>
   <h4>シーケンスの途中で BPM を変える</h4>
   <div class="snippet"><div class="codehead"><span>Rust 案 · 譜面に書く変更と、演奏中に受け取る変更</span><button data-copy="api14">コピー</button></div>
 <pre><code id="api14">// 曲頭から 1 拍後に、120 から 60 BPM へ切り替える
@@ -1056,19 +1349,157 @@ while let Some(event) = control.next_event() {
     </tbody>
   </table></div>
   <h4>読み込みは個別に選べるようにする</h4>
-  <p>最初の候補は一つのクレートです。Cargo フィーチャーで WAV 読み込みと自動分割を独立に有効化します。共通の <code>Sample</code> や <code>Clip</code> はどちらにも依存させません。</p>
-  <div class="snippet"><div class="codehead"><span>Cargo.toml · 構成案の抜粋</span></div>
-<pre>[features]
-default = []
-wav = []
-slice = []</pre></div>
-  <p>この例は機能の名前だけを定義します。外部デコーダーを採用したら任意依存として宣言し、<code>wav</code> から <code>dep:依存名</code> を有効にします。読み込みモジュールには <code>#[cfg(feature = "wav")]</code> を付けます。分割処理も同様です。独立したバージョン管理が必要になった段階で、同じリポジトリの Cargo ワークスペースへ分ける選択肢があります。</p>
+  <p>同一の Cargo ワークスペースで、手元の PCM を直接使う本体と、任意のオフライン解析クレートを分ける案です。WAV 読み込みは任意機能とし、<code>Sample</code> と <code>Clip</code> はデコーダーにも解析モデルにも依存させません。<a href="#dsp">第 10 章</a>で入出力を定義します。</p>
   <h4>再生中の処理を軽く保つ</h4>
   <div class="pair">
     <div><h4>制御側で済ませる処理</h4><p>ファイル読み込み、分割、パターンの解析、メモリ確保を終えます。テンポ変更などは、反映時刻と値を容量の決まったキューへ渡します。</p></div>
     <div><h4>音声側で行う処理</h4><p>出力をゼロで初期化し、指定時刻に指示を反映します。ボイスを開始して加算し、終了した枠を再利用します。ディスク I/O、待機を伴うロックや大きな解放を避けます。</p></div>
   </div>
   <p>48 kHz で 256 フレームなら、1 回の出力に相当する時間は約 5.33 ms です。実際の余裕はデバイスと OS に依存します。キューが満杯なら制御側へエラーを返す、同時発音上限を超えたら最も古い音を短くフェードする、といった方針を負荷試験で決めます。</p>
+
+  <h3 id="params">7.7　Tone とトラックを外から操作する</h3>
+  <p>たとえばキックとハットが一緒に鳴るとき、「キックだけを弱くする」と「ドラム全体を弱くする」を別々のつまみに割り当てます。<strong>変えたい値だけ</strong>をパラメーターにします。固定値で十分なら、これまでどおり <code>kick.gain(0.8)?</code> で終わりです。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · キック用に一つ作り、トラックには既存のゲインを使う</span><button data-copy="paramCode">コピー</button></div>
+<pre><code id="paramCode">let level = song.param(1.0, 0.0..=2.0)?;
+let drums = song.track(kick.gain(level)?.layer(hat), pattern)?;
+
+// プラグインなどで外部に公開したい項目だけ登録
+song.expose("kick.level", level)?;
+song.expose("drums.level", drums.gain())?;
+
+let (mut control, mut engine) = song.prepare(32)?;
+control.start()?;
+
+// アプリのつまみから、キックだけを 10 ms で半分に
+control.set(level, 0.5, Smooth::linear(ms(10)))?;
+
+// 出力フレーム 24,000 からドラム全体を滑らかに下げる
+control.set_at(24_000, drums.gain(), 0.8, Smooth::exp(ms(20)))?;</code></pre></div>
+  <p><code>level</code> は値を参照するためのコピー可能なハンドルです。つまみの現在値をコピーするわけではありません。キックのゲインは再生中の全ボイスにも効きます。両つまみが目標に落ち着けば、キックは 0.5 × 0.8 = 0.4 倍、ハットは 0.8 倍です。</p>
+  <p>アプリ内ではハンドルを直接使えます。<code>expose</code> はプラグインなどが公開項目を列挙するための任意の登録です。名前は保存にも使う一意の固定キーとし、表示名・VST の数値 ID・正規化された値と実際の単位の対応はプラグイン側で管理します。例えば範囲 0〜2 なら、正規化値 0.5 はゲイン 1 です。公開項目と範囲は準備時に確定し、演奏中は値だけを変えます。</p>
+
+  <h4>音の選び方をプログラムする</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 独自のつまみを発音の瞬間だけ読む</span><button data-copy="paramFnCode">コピー</button></div>
+<pre><code id="paramFnCode">let hardness = song.param(0.3, 0.0..=1.0)?;
+song.expose("snare.hardness", hardness)?;
+
+let snare = tone_fn(move |ctx| {
+    let value = ctx.value(hardness);
+    ctx.play(if value &gt;= 0.5 { &amp;hard } else { &amp;soft });
+});
+song.track(snare, ".... x... .... x...")?;</code></pre></div>
+  <p><code>ctx.value</code> が読むのは発音フレームの値です。途中で 0.5 を越えても、すでに選んだ素材は最後まで鳴ります。再生中も変えたい値は <code>gain(level)</code> や <code>speed(rate)</code> のようにハンドルのまま渡します。どちらにも新しい Tone の実装は要りません。</p>
+
+  <h4 id="smoothing">1 フレーム単位で開始時刻と変化の形を選ぶ</h4>
+  <p><code>set</code> は音声側が次に処理できる時点、<code>set_at</code> は再生開始から数えた出力フレームを指定します。フレーム番号はループをまたいで進みます。アプリから毎フレーム関数を呼ぶ必要はありません。変化の途中で新しい目標を渡すと、その時点の補間値から再開します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>引数</th><th>動き</th><th>0 から 1 へ、48 kHz で 480 フレーム後</th></tr></thead>
+    <tbody>
+      <tr><td>Smooth::Step</td><td>指定フレームで切り替える。</td><td>切り替えた瞬間から 1。</td></tr>
+      <tr><td>Smooth::linear(ms(10))</td><td>指定時間で目標に到達する。</td><td>240 フレーム後に 0.5、480 フレーム後に 1。</td></tr>
+      <tr><td>Smooth::exp(ms(10))</td><td>時定数を指定して目標に近づける。</td><td>約 0.632。目標との距離が約 37％残る。</td></tr>
+    </tbody>
+  </table></div>
+  <p>例えば 23,808 から 256 フレームを処理中なら、24,000 はブロック内の位置 192 です。10 ms の線形変化はここで始まり、ブロックをまたいで 24,480 に到達します。ホストからブロック内の位置が届いた場合は、そのまま次のように渡せます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · ホストから届いた変更をその回の音声に反映する</span><button data-copy="hostChangeCode">コピー</button></div>
+<pre><code id="hostChangeCode">// 256 フレームの出力先。位置 192 からキックを変化させる
+let changes = [Change::at(192, level, 0.5, Smooth::linear(ms(10)))];
+let mut io = BlockIo::new([(drums, out)]).with_changes(&amp;changes);
+engine.render_to(&amp;mut io)?;</code></pre></div>
+  <p>ホストがすでに各フレームの値を補間している場合は <code>Step</code> でその値を使います。一括でも <code>Tracks::only([drums]).with_changes(&amp;changes)</code> と書ける案です。この場合の位置は書き出す範囲の先頭から数えます。</p>
+  <details>
+    <summary>更新が重なるとき、遅れたときの規則</summary>
+    <ul>
+      <li>入力は位置順に並べ、範囲は先頭を含み終端を含まない区間とします。終端の変更は次回の位置 0 に渡します。範囲外の位置、無効な ID、非有限値、値域外の目標は適用前にエラーにします。</li>
+      <li>同じフレームでは、予約した変更、ホストからの変更の順に受け付け、同じ値への最後の指定を採用してから Tone を呼びます。Step はそのフレームで新しい値、時間をかける変化は開始時の値を読みます。</li>
+      <li>曲のカーブと手動操作が同じ値を動かす場合、手動操作の開始からその値を優先し、<code>control.follow(drums.gain())?</code> のように対象を指定して現在のカーブへ戻す案です。別々に掛けたい場合は Tone とトラックに分けます。</li>
+      <li>処理済みのフレームには戻れません。遅れた予約は次に処理できる位置へ移し、遅延件数を記録します。制御キューが満杯なら呼び出し側に失敗を返します。ホストの変更列は直接借りて読みます。</li>
+    </ul>
+  </details>
+  <h3 id="ducking">7.8　別のトラックの音量でダッキングする</h3>
+  <p>キックが大きい間だけベースを下げ、キックの後に少しずつ元に戻します。音量を調べる側を<strong>キー</strong>、小さくする側を<strong>対象</strong>と呼びます。キーの音を対象の音声に足す必要はありません。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · キックを基準にベースを下げる</span><button data-copy="duckCode">コピー</button></div>
+<pre><code id="duckCode">let drums = song.track(kick, "x... x... x... x...")?;
+let bass = song.track(bass_tone, bass_pattern)?;
+
+let duck = Duck::default()
+    .key_gain(1.0)     // 判定用の倍率。キックの音量は変えない
+    .threshold(0.25)
+    .depth_db(12.0)
+    .attack(ms(5))
+    .release(ms(100));
+song.duck(bass, drums, duck)?;</code></pre></div>
+  <p>指定する順は「音量を下げる対象、キー、設定」です。再生中に感度を動かすには、<code>key_gain</code> にも<a href="#params">パラメーターのハンドル</a>を渡せます。既定値でよければ <code>song.duck(bass, drums, Duck::default())?</code> の 1 行で済みます。発音イベントを受け取ってアプリから音量を送り返す必要はありません。</p>
+  <figure class="sheet" id="duckFigure">
+    <div class="fig">SIDECHAIN &nbsp; / &nbsp; キーの強さとベースの音量</div>
+    <svg class="envelope" viewBox="0 0 600 245" role="img" aria-labelledby="duckCaption">
+      <g fill="none" stroke="#c6d4ce">
+        <path d="M58 35H578 M58 100H578 M58 144H578 M58 209H578"/>
+        <path d="M110 32V214 M175 32V214 M318 32V214 M448 32V214 M578 32V214" stroke-dasharray="3 5"/>
+      </g>
+      <path d="M58 83.75H578" stroke="#ad4a21" stroke-dasharray="6 4"/>
+      <path id="duckKey" d="M58 100H110V48H175V100H578" stroke="#ad4a21" fill="none" stroke-width="3"/>
+      <path id="duckGain" fill="none" stroke="#086656" stroke-width="3.5"/>
+      <g font-size="16" fill="#233938">
+        <text x="58" y="22" fill="#ad4a21">キーの振幅</text><text x="426" y="75">しきい値 0.25</text>
+        <text x="58" y="132" fill="#086656">ベースに掛けるゲイン</text>
+        <text x="27" y="40">1</text><text x="27" y="104">0</text>
+        <text x="27" y="150">1</text><text x="27" y="213">0</text>
+        <g text-anchor="middle"><text x="58" y="235">0</text><text x="188" y="235">100</text><text x="318" y="235">200</text><text x="448" y="235">300</text><text x="553" y="235">400 ms</text></g>
+      </g>
+    </svg>
+    <div class="slider"><label for="keyLevel">キーの強さ</label><input type="range" id="keyLevel" min="0" max="100" value="80"><output for="keyLevel" id="keyValue">0.80</output></div>
+    <div class="slider"><label for="releaseTime">戻る速さ（時定数）</label><input type="range" id="releaseTime" min="10" max="250" step="10" value="100"><output for="releaseTime" id="releaseValue">100 ms</output></div>
+    <figcaption id="duckCaption">48 kHz で 40〜90 ms の間だけ一定の入力を与えた計算例です。<span id="duckResult" aria-live="polite"></span>スライダーで強さを 0.25 未満にすると音量が下がらなくなります。図だけのシミュレーションです。</figcaption>
+  </figure>
+  <details>
+    <summary>この図の計算と処理順</summary>
+    <ol>
+      <li>同じ出力フレームの各トラックを、通常の音量・オートメーションまで反映して生成します。全チャンネルの絶対値の最大に <code>key_gain</code> を掛け、キーの判定値とします。この図では 1 倍です。</li>
+      <li>判定値がしきい値以上なら目標ゲインを <code>10^(−12/20) ≈ 0.251</code>、未満なら 1 とします。これは音量を一定量だけ下げる簡単な方式です。</li>
+      <li>初期ゲインは 1。目標へ下がるときはアタック、上がるときはリリースの時定数 τ 秒を使います。各フレームで差の <code>1 − exp(−1 / (出力レート × τ))</code> 倍だけ目標へ近づけ、τ が 0 なら即時適用します。ブロック境界で状態を初期化しません。</li>
+      <li>対象の音だけにこの倍率を掛けてから、ステム出力とミックスに渡します。減衰後の音を同じフレームの判定に使わないため、登録順で結果が変わりません。キーを出力しないときも判定用の信号は生成します。</li>
+    </ol>
+    <p>最初の案は対象ごとにキー 1 本です。自分自身の指定や重複は準備時に検出します。先読みは行いません。実音でしきい値付近の細かな揺れや、最初の打音が強く残りすぎないかを試聴で確認します。</p>
+  </details>
+
+  <h4 id="external-input">外部から届く波形を独立したトラックにする</h4>
+  <p>手元の長い波形、マイクから届く PCM、プラグインの入力バスも、<code>input_track</code> で 1 トラックとして扱えます。Tone や発音パターンは不要です。次の例は上のキックを外部入力に置き換え、ベースだけを出力します。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 受け取った波形をそのままサイドチェーンに使う</span><button data-copy="externalCode">コピー</button></div>
+<pre><code id="externalCode">let key = song.input_track("external")?;
+let bass = song.track(bass_tone, bass_pattern)?;
+song.duck(bass, key, Duck::default())?;
+
+// 一括。録音済みの波形を 1 周分渡す
+let targets = Tracks::only([bass]).with_input(key, &amp;recorded);
+let stems = song.render_bars_to(4, targets)?;
+
+// ライブの場合。準備後、ホストから呼ばれるたびに今回分だけ渡す
+let mut io = BlockIo::new([(bass, bass_out)]).with_input(key, incoming);
+engine.render_to(&amp;mut io)?;</code></pre></div>
+  <p>ライブでは <code>incoming[i]</code> が同じ時刻の <code>bass_out[i]</code> に作用します。入力の有無は毎回変えられます。未接続ならゼロ入力として、減衰中のベースはリリースに従って戻ります。録音を順に送る場合は前回の続きから渡します。入力波形自体も聴きたい場合は <a href="#stem-io">入力トラックを出力先にも含めます</a>。</p>
+  <p>VST 音源ではホストが有効にした入力バス、AudioWorklet では今回の <code>inputs</code> から読み取ります。外部入力をキーにするだけならミックスに入れず、必要なトラックの出力を選びます。コンプレッサー全般や任意のエフェクトの接続はこの拡張に含めません。</p>
+
+  <h3 id="dynamic-mix">7.9　将来の拡張として、曲全体の強弱を調整する</h3>
+  <p>たとえば環境音と足音が続く中で、大きな効果音が入ったときだけ小さな音が奥に引き、効果音の余韻に合わせて元へ戻る場面を考えます。強い音が毎回入れ替わると、すべての組み合わせにダッキングを設定するのは大変です。</p>
+  <div class="callout warn"><strong>今回はダッキングまで。</strong> Wwise の HDR（High Dynamic Range）を参考に、複数のトラックをまとめて判断できる位置だけを決めます。動的ミックスの公開 trait や汎用のバス配線は、必要な情報が分かるまで保留します。</div>
+  <ol class="flow">
+    <li><b>各トラック</b>音量を適用し、必要ならダッキング</li>
+    <li><b>全体を見て調整</b>将来の拡張。既定では全て等倍</li>
+    <li><b>ステム</b>調整済みの各トラックを取り出す</li>
+    <li><b>ミックス</b>合計にマスターを 1 回だけ掛ける</li>
+  </ol>
+  <p>ここでの狙いは、大きな音を基準に、同時に鳴る音をどの音量範囲で聴かせるかを動かすことです。<strong>加算する前</strong>なら、あるトラックだけを抑えたり、ナレーションを調整対象から外したりできます。ミックス後の 1 本の PCM からは、どの音を残すべきかを区別できません。</p>
+  <details>
+    <summary>試作するときの入力・出力と判断基準</summary>
+    <ol>
+      <li>対象トラックの ID と補正前のレベルを同じ時刻で集めます。現在のマスター音量や、前回の補正を掛けた出力は判定に戻しません。ステムを 1 本だけ選んでも全体を参照します。</li>
+      <li>試作では各トラックの包絡線から基準レベルを求め、強い音の出現と減衰に応じて、聴かせる範囲を動かします。出力はトラックごとの補正ゲインだけです。補正後もトラック ID と発音時刻を保ちます。</li>
+      <li>打音、長い余韻、複数の強い音、無音への復帰を比較します。基準が短時間に入れ替わって音量が揺れないか、全体を小さくしただけでバランスが変わらないかを確認します。</li>
+    </ol>
+    <p>トラックに複数の音が混ざった後では、1 ボイスだけを基準から外せません。音ごとの設計上の音量や解析済みの包絡線が必要かは、試聴して判断します。トラック単位の案で Wwise と同じ動作を保証するものではありません。</p>
+  </details>
+  <p class="note">参考にした Wwise SDK 2023.1.0 の公開資料の写しでは、<a href="https://github.com/12354/12354.github.io/blob/ea3c8f0eefe102fbd4876381a540d1ce22b18026/wwise/wwiseobject_bus.html">Bus</a> に HDR のしきい値・比率・リリース時間・ウィンドウ上端の出力、<a href="https://github.com/12354/12354.github.io/blob/ea3c8f0eefe102fbd4876381a540d1ce22b18026/wwise/wwiseobject_sound.html">Sound</a> に有効範囲と包絡線の設定があります。ここでの処理順と補正方法はこのライブラリ向けの提案です。</p>
 </section>
 <section id="example">
   <span class="chapter">08 &nbsp; / &nbsp; RUNNABLE EXAMPLE</span>
@@ -1289,11 +1720,16 @@ mod tests {
   </ol>
   <p>まず固定グリッド、単音、テンポ操作、フェード、PCM 出力で上の書き方を確認します。次に選択・ランダム・イベント・オートメーションを同じ拡張方法で表現し、入れ子や高度な音程処理を足しても最初のコードが複雑にならないかを見ます。</p>
   <h3>ライブラリ化の前に検証したいこと</h3>
-  <p>以下は本体の実装時に確かめる項目です。教材の四つのテストとは別に管理します。</p>
+  <p>以下は本体の実装時に確かめる項目です。第 7 章の発音順と第 8 章の WAV 出力の教材で実施するテストとは別に管理します。</p>
   <div class="tbl"><table>
     <thead><tr><th>対象</th><th>検証方法と判断基準</th></tr></thead>
     <tbody>
-      <tr><td>最小構成</td><td>既定、WAV のみ、分割のみ、両方の 4 構成をビルド。すべてで手持ちの PCM を渡せること。</td></tr>
+      <tr><td>最小構成</td><td>本体のみ、WAV 読み込み付き、解析クレート併用、両方の 4 構成をビルド。すべてで手持ちの PCM を渡せること。</td></tr>
+      <tr><td>トラック別出力</td><td>同じ初期状態、シード、入力 PCM から 1 周分を一括と可変長ブロックで出力し、各トラックの時刻・長さ・値が一致すること。全ステムの和に各時刻のマスターを掛けた値がミックスと許容誤差内で一致すること。</td></tr>
+      <tr><td>音量の独立性</td><td>マスターだけをゼロにしてもステム、キーの判定、イベントが変わらないこと。検出ゲインを変えてもキー自体のステムは変わらないこと。</td></tr>
+      <tr><td>外部パラメーター</td><td>48 kHz で 24,000 から 10 ms の線形変化を始め、24,480 で目標に到達すること。ボイス数とブロック長を変えて再確認し、途中の目標変更や同時発音も試す。</td></tr>
+      <tr><td>ダッキング</td><td>同じ波形を音源と外部入力のそれぞれから渡し、キーの出力を省いても対象の減衰が一致すること。しきい値未満、キーの切断、ブロックをまたぐ回復も比較する。</td></tr>
+      <tr><td>発音状態</td><td>連打、短音、チョーク、停止で残数を確認し、通知が欠落しても最新状態を読めること。出力先を増やしても通知が増えないこと。</td></tr>
       <tr><td>連続出力</td><td>同じ譜面を一括、128、256、不規則なフレーム数で出力し、開始位置の欠落や重複がないこと。</td></tr>
       <tr><td>先読み</td><td>48 kHz で 6,000 番の音を 5 ms 早めたとき、128・256・512・1,024 フレームのどの出力単位でも 5,760 番に 1 回だけ発音すること。</td></tr>
       <tr><td>変化の境界</td><td>テンポ変更や方向転換を発音時刻の直前・同時・直後に入れ、現在の音と次の音の扱いを比較する。</td></tr>
@@ -1303,7 +1739,125 @@ mod tests {
       <tr><td>組み込み時の負荷</td><td>最大同時発音と頻繁なパラメータ変更を組み合わせ、音切れ、処理時間、動的なメモリ確保の有無を測る。</td></tr>
     </tbody>
   </table></div>
-  <p>設計上の次の判断は、テンポ変更をいつ反映するか、ループの境界で余韻を残すか、ピッチを保つ時間伸縮をどの段階で提供するかです。まずは PCM だけで動く経路を基準に、各機能を独立に比較できます。</p>
+  <p>設計上の次の判断は、テンポ変更をいつ反映するか、ループ境界での余韻の扱いをどこまで選べるようにするか、ピッチを保つ時間伸縮をどの段階で提供するかです。まずは PCM だけで動く経路を基準に、各機能を独立に比較できます。</p>
+</section>
+<section id="dsp">
+  <span class="chapter">10 &nbsp; / &nbsp; OFFLINE DSP</span>
+  <h2>長い録音から、繰り返し使える音を作る</h2>
+  <p>ピアノの単音を順に弾いた録音から、1 音ずつ取り出す。音の高さを調べ、鍵盤を押している間だけ自然に伸ばせる区間を見つける。こうした解析は素材を読み込むときに一度行い、結果を保存します。</p>
+  <div class="callout warn"><strong>拡張設計・未実装。</strong> ここでの優先順位は、切り出した音の自然さと音程の精度です。方式の選定は実録音で比較してから行います。第 1 章のデモはこの解析を実行しません。</div>
+  <ol class="flow">
+    <li><b>入力</b>長い WAV や手持ちの PCM</li>
+    <li><b>オフライン解析</b>切断位置・音程・ループ候補</li>
+    <li><b>確認と保存</b>候補を試聴して採用、手直し</li>
+    <li><b>演奏</b>保存した区間を Tone として再利用</li>
+  </ol>
+  <h3>本体との境界</h3>
+  <p>同じリポジトリに任意の解析クレート <code>sequencer-dsp</code> を置く案です。入力は PCM、レート、チャンネル数と配置。出力は元の音声に対するフレーム位置と推定値です。解析側からもシーケンサーの時計やトラックを要求しません。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>担当</th><th>受け持つ処理</th></tr></thead>
+    <tbody>
+      <tr><td>シーケンサー本体</td><td>指定済みの区間を読み、発音時刻に合わせて音を重ね、<a href="#output">出力 PCM</a> を作ります。解析モデルの読み込みは不要です。</td></tr>
+      <tr><td>解析クレート</td><td>区間分割、境界の調整、基準音程の推定、ループ候補の採点を個別に提供します。WAV のデコードは既存の入力経路を利用できます。</td></tr>
+      <tr><td>アプリ・再生用の型</td><td>候補を試聴して決定し、素材と解析結果を対応付けます。決めたループ区間をたどるのは再生側です。ループの探索は行いません。</td></tr>
+    </tbody>
+  </table></div>
+  <h3 id="slicing">10.1　音の開始点と、実際に切る位置を分ける</h3>
+  <p>強い打音が検出された時点から再生すると、すでに立ち上がりの一部を失っていることがあります。まず「音が変わった場所」を見つけ、そこから少し前に戻って切り出し位置を探します。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>方法</th><th>使いどころと処理</th></tr></thead>
+    <tbody>
+      <tr><td>手動・等分割</td><td>範囲を直接指定するか、長さ N を k 等分して境界を floor(i × N / k) で求めます。終端は必ず N。k は 1 以上 N 以下です。拍に揃えたい場合、境界の自動移動はオフにします。</td></tr>
+      <tr><td>ランダム</td><td>最短区間を確保して境界を選び、シードと確定位置を保存します。<a href="#samples">第 4 章の図</a>で位置の指定を試せます。</td></tr>
+      <tr><td>トランジェント検出</td><td>短い窓ごとに周波数成分の増加量を集計するスペクトルフラックスを使い、周囲より強いピークを探します。同じ打音を二重に拾わないよう近い候補をまとめます。</td></tr>
+      <tr><td>音程の変化</td><td>立ち上がりが弱い単音の連なりでは、別の高さが一定時間続いた位置も候補にします。ビブラートの揺れを分割しすぎないよう、変化量と継続時間を併用します。</td></tr>
+    </tbody>
+  </table></div>
+  <ol>
+    <li><strong>開始と減衰。</strong> 検出したピークから直前の短時間エネルギーの谷へ戻ります。終端は音量が下がった状態の継続や次の発音を手掛かりに決めます。鍵盤を離した瞬間が音声から分からない場合は、リリース開始を未確定にします。</li>
+    <li><strong>ゼロクロス。</strong> 仮の切断位置の前後数 ms で波形の符号が変わる場所を探します。元の位置からの距離、全チャンネルの振幅、立ち上がりを削らないことを評価し、左右とも同じフレームで切ります。</li>
+    <li><strong>見つからない場合。</strong> 無理に境界を移さず短いフェードを候補にします。元の位置と調整後の位置は両方保存します。立ち上がりまでの余白がある場合は、その長さも記録して発音を合わせます。</li>
+  </ol>
+  <p class="note">対象は単音を順に弾いた録音です。サステインペダルで余韻が重なる場合や和音の場合、時間方向の分割だけで各音を分離することはできません。前後の音が重なった候補は確認対象に残します。</p>
+
+  <h3 id="loops">10.2　伸ばしたときに継ぎ目が目立たない区間を探す</h3>
+  <figure class="sheet">
+    <div class="fig">SAMPLE LOOP &nbsp; / &nbsp; 48 kHz</div>
+    <svg class="envelope" role="img" aria-label="アタックを一度再生し、安定した区間の一部を反復する。終了の合図を受けたら残りの余韻へ進む。" viewBox="0 0 600 186">
+      <rect x="158" y="35" width="250" height="95" rx="5" fill="#dfefe8"/>
+      <path d="M20 130 L43 42 Q70 62 117 69 L450 88 Q492 121 580 130Z" fill="#086656" opacity=".16"/>
+      <path d="M20 130 L43 42 Q70 62 117 69 L450 88 Q492 121 580 130" stroke="#086656" stroke-width="3" fill="none"/>
+      <path d="M158 137V32 M408 137V32" stroke="#ad4a21" stroke-dasharray="5 4" stroke-width="2"/>
+      <path d="M408 25V13H158V25 M151 18 L158 26 L165 18" stroke="#ad4a21" stroke-width="2" fill="none"/>
+      <g fill="#172526" font-size="17" text-anchor="middle">
+        <text x="78" y="107">アタック</text><text x="283" y="60">押している間だけ反復</text><text x="516" y="87">余韻</text>
+        <text x="158" y="157">12,000</text><text x="408" y="157">36,000</text>
+      </g>
+    </svg>
+    <figcaption>仮の例。素材の先頭から一度だけ立ち上がりを鳴らし、区間 [12,000, 36,000) を反復します。終了の合図で反復を解除し、末尾へ進みます。図は振幅の包絡線です。</figcaption>
+  </figure>
+  <p>ゼロクロス同士でも、片方が上り坂でもう片方が下り坂なら継ぎ目で波形が折れます。また、端の値が合っても音量の減衰やうなりが周期的に戻ると、反復が耳につきます。次の順で候補を絞る案です。</p>
+  <ol>
+    <li>アタックと余韻を除き、音量・基音周波数・スペクトルの変化が小さい範囲を探します。</li>
+    <li>基音が安定していれば <code>素材レート / 基音 Hz</code> を 1 周期の目安にし、整数周期に近い複数の長さを試します。音程が不明なら波形の自己相関などで反復の手掛かりを探します。</li>
+    <li>始点と終点付近の短い波形を正規化相互相関で比較し、振幅差・傾きの差・音量差も採点します。左右の片方だけで評価せず、無音に近い窓は候補から除きます。</li>
+    <li>上位候補を数周つないで試聴します。必要なら短いクロスフェードを試し、うなりや音色の変化も確認します。安定した持続部がない短い打音には「ループなし」を返せるようにします。</li>
+  </ol>
+  <p>この動作には、開始後に音を保持し、終了の合図で余韻へ移る再生用の型が必要です。現在の単発 Tone は発音を指示する設計なので、鍵盤を離す操作と該当ボイスの対応付けは別途検討します。</p>
+
+  <h3 id="pitch">10.3　音程推定は素材ごとに精度を比較する</h3>
+  <p>求めたいのは単音の基音周波数（F0）です。ピアノでは打鍵直後の雑音や強い倍音の影響があるため、音全体から一つの最大ピークを選ぶとオクターブを間違えることがあります。安定した区間の推定値を使い、確信が持てなければ未推定にします。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>候補</th><th>仕組み</th><th>比較時の注目点</th></tr></thead>
+    <tbody>
+      <tr><td>YIN</td><td>時間をずらした波形の差から周期の候補を探し、谷の位置を補間します。</td><td>学習モデル不要の比較基準。低音に十分な窓長と、無音・雑音の除外が必要です。</td></tr>
+      <tr><td>pYIN</td><td>複数の周期候補に確率を付け、時系列全体から基音と有声・無声の経路を選びます。</td><td>まず試す方式。録音全体を参照できる前処理に向きます。短い音や急な跳躍で変化をならしすぎないか確認します。</td></tr>
+      <tr><td>CREPE</td><td>波形を入力とする学習済みモデルで単音の F0 と信頼度を求めます。</td><td>精度比較の候補。モデル用の 16 kHz への変換、重みの配布条件、推論環境を確認し、位置は元の素材レートで記録します。</td></tr>
+    </tbody>
+  </table></div>
+  <p>各音の安定区間で、有効なフレームの F0 を対数音高に変換し、中央値とばらつきを記録します。音名に丸める前の Hz も残します。方式ごとに信頼度の意味が違うため、同じ閾値で比較しません。</p>
+  <div class="callout"><strong>録音した一音を別の高さで使う例</strong><br>基準が約 261.63 Hz、目標が約 293.66 Hz なら、速度倍率は <code>目標 Hz / 基準 Hz ≈ 1.1224</code>、移調量は <code>12 × log2(倍率) ≈ 2 半音</code>。速度で移すと元の 1 秒は約 0.891 秒になります。長さを維持する場合はピッチシフトを選びます。両方へ同じ移調を掛けると二重に音程が変わります。</div>
+  <h4>どの方式を採用するか</h4>
+  <p>許諾済みの単音録音を楽器・音域・強弱・残響ごとに分けます。閾値を調整した録音と評価用の録音を分け、同じ区間で各方式を比較します。精度が同等のときに処理時間・導入コストを考慮します。</p>
+  <ul>
+    <li><strong>切り出し</strong>　手作業で付けた位置に対する適合率・再現率、開始のずれ、アタックの欠け、二重検出を測ります。</li>
+    <li><strong>ピッチ</strong>　基準値とのセント誤差の中央値・上位 95％点、オクターブ誤り、推定できた割合、無音での誤検出を別々に記録します。推定できた音だけで順位を決めません。</li>
+    <li><strong>ループ</strong>　複数周の継ぎ目の段差と、試聴時のクリック・周期的な音量変化を評価します。上位候補の採用率と手修正にかかった時間を記録します。</li>
+  </ul>
+
+  <h3 id="analysis-cache">10.4　解析結果を保存し、必要なときだけ読み込む</h3>
+  <p>素材ごとに解析結果を別ファイルへ保存する案です。位置は元の PCM 上の絶対フレーム番号、区間は終端を含まない範囲に統一します。下は 48 kHz のモノラル素材から 1 音を選んだ架空の例です。</p>
+  <div class="snippet"><div class="codehead"><span>JSON 案 · 1 音の解析結果</span><button data-copy="analysisJson">コピー</button></div>
+<pre><code id="analysisJson">{
+  "schema": 1,
+  "source": { "id": "piano-take-01-v2", "rate": 48000, "channels": 1 },
+  "analysis": { "method": "pyin", "version": "example", "preset": "piano-v1" },
+  "notes": [{
+    "range": [48000, 96000],
+    "onset": 48240,
+    "release": null,
+    "root_hz": 261.63,
+    "loop": { "range": [60000, 84000], "crossfade_frames": 0 },
+    "reviewed": true
+  }]
+}</code></pre></div>
+  <p>この音を切り出した後、ループの相対位置は <code>[60000 − 48000, 84000 − 48000)</code>、つまり図の [12,000, 36,000) です。検出したアタックは切り出しの 240 フレーム後です。未確定の項目には null を使います。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 保存済みの基準音程から再生速度を決める</span><button data-copy="dspCode">コピー</button></div>
+<pre><code id="dspCode">// 読み込み時。解析結果を検証してから、元の PCM を参照する
+let note = &amp;analysis.notes[0]; // この例では 1 音を選択済み
+let clip = sample.clip(note.range.clone())?;
+let root = note.root_hz.ok_or("基準音程を指定してください")?;
+let target_hz = 293.66_f32;
+let tone = clip.speed(target_hz / root)?;
+song.track(tone, "x... .... .... ....")?;</code></pre></div>
+  <p>アプリ側で素材の内容を識別できる ID、レート、チャンネル配置、解析条件、方式の版を照合します。区間の入れ子と長さ、音程が有限かつ正であることも検査します。素材を差し替えた場合は再解析し、手修正した位置を自動で上書きしないようにします。</p>
+  <h4>調査した実装と参考資料</h4>
+  <p class="note">librosa 0.11.0 の実装と CREPE 0.0.16 の配布資料を参照しました。境界の採点、ループ探索、クレート間の分担は本資料の設計案です。精度の比較実験は未実施です。</p>
+  <ul>
+    <li>librosa の <a href="https://librosa.org/doc/0.11.0/generated/librosa.onset.onset_strength.html">onset_strength</a>、<a href="https://librosa.org/doc/0.11.0/generated/librosa.onset.onset_backtrack.html">onset_backtrack</a>、<a href="https://librosa.org/doc/0.11.0/generated/librosa.zero_crossings.html">zero_crossings</a></li>
+    <li>librosa の <a href="https://librosa.org/doc/0.11.0/generated/librosa.yin.html">YIN</a> と <a href="https://librosa.org/doc/0.11.0/generated/librosa.pyin.html">pYIN</a> の実装解説・原論文情報</li>
+    <li><a href="https://pypi.org/project/crepe/0.0.16/">CREPE の配布資料</a> と <a href="https://arxiv.org/abs/1802.06182">原論文</a></li>
+  </ul>
 </section>
 <footer><span>Sequencer &nbsp; / &nbsp; Rust 設計資料</span><a href="#dx">先頭へ戻る ↑</a></footer>
 </main>
@@ -1623,6 +2177,53 @@ function showRecipe(selected) {
 }
 choices.forEach(button => button.onclick = () => showRecipe(button));
 showRecipe(choices[0]);
+// 単一の音がステムとミックスに寄与する倍率を比較する。
+function drawLevels() {
+    const [tone, track, master] = ["tone", "track", "master"].map(name => {
+        const value = Number($(name + "Gain").value) / 100;
+        $(name + "Read").value = value.toFixed(2);
+        return value;
+    });
+    const stem = tone * track;
+    for (const [name, value] of [["stem", stem], ["mix", stem * master]]) {
+        $(name + "Value").value = value.toFixed(3);
+        $(name + "Bar").style.width = (100 * value) + "%";
+    }
+}
+const gainInputs = document.querySelectorAll(".gain-sliders input");
+gainInputs.forEach(el => el.oninput = drawLevels);
+$("resetGain").onclick = () => {
+    gainInputs.forEach(el => el.value = el.defaultValue);
+    drawLevels();
+};
+drawLevels();
+
+// ダッキングの図は、入力パルスに対するゲインをフレーム単位で計算する。
+function drawDucking() {
+    const level = Number($("keyLevel").value) / 100;
+    const releaseMs = Number($("releaseTime").value);
+    $("keyValue").value = level.toFixed(2);
+    $("releaseValue").value = releaseMs + " ms";
+    $("duckKey").setAttribute("d", `M58 100H110V${100 - 65 * level}H175V100H578`);
+    const coefficient = ms => -Math.expm1(-1000 / (rate * ms));
+    const attack = coefficient(5), release = coefficient(releaseMs);
+    const low = 10 ** (-12 / 20);
+    const perMs = rate / 1000;
+    let gain = 1, minGain = 1, path = "M58 144";
+    for (let i = 0; i < 400 * perMs; i++) {
+        const input = i >= 40 * perMs && i < 90 * perMs ? level : 0;
+        const target = input >= 0.25 ? low : 1;
+        gain += (target - gain) * (target < gain ? attack : release);
+        minGain = Math.min(gain, minGain);
+        if ((i + 1) % perMs === 0) {
+            path += ` L${58 + 1.3 * ((i + 1) / perMs)} ${(209 - 65 * gain).toFixed(3)}`;
+        }
+    }
+    $("duckGain").setAttribute("d", path);
+    $("duckResult").textContent = `最小ゲインは ${minGain.toFixed(3)} 倍、400 ms 時点では ${gain.toFixed(3)} 倍です。`;
+}
+$("keyLevel").oninput = $("releaseTime").oninput = drawDucking;
+drawDucking();
 document.querySelectorAll("pre code").forEach(node => highlight(node));
 renderGrid();
 update();
