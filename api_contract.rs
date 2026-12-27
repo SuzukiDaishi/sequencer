@@ -141,13 +141,43 @@ impl<T: Tone> ToneExt for T {}
 // 譜面は音の名前だけを持つ。素材や選択状態は Kit に一度だけ登録する。
 struct Kit<T>(BTreeMap<char, T>);
 
+#[derive(Clone, Copy)]
 enum Cue {
     Play(char),
     Reverse(char),
     Rest,
 }
 
-struct Pattern(Vec<Option<Hit>>);
+impl TryFrom<&str> for Cue {
+    type Error = String;
+
+    fn try_from(token: &str) -> Result<Self, String> {
+        match token.as_bytes() {
+            b"." => Ok(Cue::Rest),
+            [key @ b'A'..=b'Z'] => Ok(Cue::Play(*key as char)),
+            [b'~', key @ b'A'..=b'Z'] => Ok(Cue::Reverse(*key as char)),
+            _ => Err(format!("invalid token {token:?}")),
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+struct Pattern {
+    slots: Vec<Option<Hit>>,
+    // None は通常の周回。有限の場合は休みも含む総ステップ数。
+    limit: Option<u64>,
+}
+
+impl Pattern {
+    fn repeat(mut self, times: u64) -> Result<Self, &'static str> {
+        if times == 0 {
+            return Err("zero repeats");
+        }
+        let count = self.limit.unwrap_or(self.slots.len() as u64);
+        self.limit = Some(count.checked_mul(times).ok_or("too many steps")?);
+        Ok(self)
+    }
+}
 
 impl<T: Tone> Kit<T> {
     fn new(tones: impl IntoIterator<Item = (char, T)>) -> Result<Self, &'static str> {
@@ -161,19 +191,17 @@ impl<T: Tone> Kit<T> {
     }
 
     fn pattern(&self, text: &str) -> Result<Pattern, String> {
-        let tokens = text.split(' ').filter(|s| !s.is_empty());
-        let cues = tokens.enumerate().map(|(i, token)| match token.as_bytes() {
-            b"." => Ok(Cue::Rest),
-            [key @ b'A'..=b'Z'] => Ok(Cue::Play(*key as char)),
-            [b'~', key @ b'A'..=b'Z'] => Ok(Cue::Reverse(*key as char)),
-            _ => Err(format!("step {i}: invalid token {token:?}")),
-        });
-        self.steps(cues.collect::<Result<Vec<_>, _>>()?)
+        self.steps(text.split(' ').filter(|s| !s.is_empty()))
     }
 
-    fn steps(&self, cues: impl IntoIterator<Item = Cue>) -> Result<Pattern, String> {
+    fn steps<C>(&self, cues: impl IntoIterator<Item = C>) -> Result<Pattern, String>
+    where
+        C: TryInto<Cue>,
+        C::Error: std::fmt::Display,
+    {
         let mut hits = Vec::new();
         for (i, cue) in cues.into_iter().enumerate() {
+            let cue = cue.try_into().map_err(|err| format!("step {i}: {err}"))?;
             let (key, reversed) = match cue {
                 Cue::Rest => {
                     hits.push(None);
@@ -194,7 +222,40 @@ impl<T: Tone> Kit<T> {
         if hits.is_empty() {
             return Err("empty pattern".into());
         }
-        Ok(Pattern(hits))
+        Ok(Pattern {
+            slots: hits,
+            limit: None,
+        })
+    }
+
+    // 譜面を別の Kit でも使えるよう、実際の組み合わせを演奏前に検査する。
+    // 教材ではトラックの拍時計の代わりに、1 マスの長さを直接渡す。
+    fn prepare(self, pattern: Pattern, advance: Millis) -> Result<(Self, impl Sequence), String> {
+        if advance.0 == 0 {
+            return Err("zero advance".into());
+        }
+        if pattern.slots.is_empty() {
+            return Err("empty pattern".into());
+        }
+        for (i, hit) in pattern.slots.iter().enumerate() {
+            if let Some(key) = hit.and_then(|hit| hit.key) {
+                if !self.0.contains_key(&key) {
+                    return Err(format!("step {i}: unknown key {key}"));
+                }
+            }
+        }
+        let cycle = pattern.slots.len() as u64;
+        let rhythm = generate(move |step| {
+            if pattern.limit.is_some_and(|limit| step.index >= limit) {
+                return None;
+            }
+            let i = (step.index % cycle) as usize;
+            Some(Step {
+                hit: pattern.slots[i],
+                advance,
+            })
+        });
+        Ok((self, rhythm))
     }
 }
 
@@ -205,19 +266,6 @@ impl<T: Tone> Tone for Kit<T> {
         } else {
             ctx.error.get_or_insert("missing tone");
         }
-    }
-}
-
-impl Pattern {
-    // 教材ではトラックの拍時計の代わりに、1 マスの長さを直接渡す。
-    fn every(self, advance: Millis) -> impl Sequence {
-        generate(move |step| {
-            let i = (step.index % self.0.len() as u64) as usize;
-            Some(Step {
-                hit: self.0[i],
-                advance,
-            })
-        })
     }
 }
 
@@ -288,14 +336,14 @@ fn trace(
     let mut log = Vec::new();
     let mut pending = Vec::new();
     let (mut start, mut next, mut index) = (0u64, 0u64, 0);
-    let mut finished = false;
     if block == 0 {
         return Err("empty block");
     }
     while start < end {
         let stop = start.saturating_add(block).min(end);
         let horizon = stop.checked_add(earliest).ok_or("time overflow")?;
-        while !finished && next < horizon {
+        let mut finished = false;
+        while next < horizon {
             let Some(step) = rhythm.next_step(StepContext { index }) else {
                 finished = true;
                 break;
@@ -326,7 +374,12 @@ fn trace(
             index += 1;
         }
         pending.sort_by_key(|&(frame, _)| frame);
-        let count = pending.partition_point(|&(frame, _)| frame < stop);
+        // None 以降は新たな候補が来ない。区間内の予約だけを時刻順に出し切る。
+        let count = if finished {
+            pending.len()
+        } else {
+            pending.partition_point(|&(frame, _)| frame < stop)
+        };
         for (frame, hit) in pending.drain(..count) {
             debug_assert!(frame >= start);
             let mut error = None;
@@ -341,6 +394,9 @@ fn trace(
             if let Some(message) = error {
                 return Err(message);
             }
+        }
+        if finished {
+            break;
         }
         start = stop;
     }
@@ -378,7 +434,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 120 BPM・4/4 の 1 小節。3 拍目には新しい音を鳴らさない。
     let kit = Kit::new([('A', Sample("A")), ('B', Sample("B")), ('D', Sample("D"))])?;
     let pattern = kit.pattern("A ~B . D")?;
-    for play in trace(kit, pattern.every(ms(500)), 96_000, 128, 0, |_| 0)? {
+    let (kit, rhythm) = kit.prepare(pattern.repeat(1)?, ms(500))?;
+    for play in trace(kit, rhythm, 96_000, 128, 0, |_| 0)? {
         let direction = if play.reversed { "逆" } else { "" };
         println!("{} ms: {direction}{}", play.frame / 48, play.name);
     }
@@ -394,6 +451,32 @@ mod tests {
     }
 
     #[test]
+    fn every_four_slot_combination_matches_the_typed_pattern() {
+        use Cue::{Play, Rest, Reverse};
+        let tokens = ["A", "~A", "B", "~B", "D", "~D", "."];
+        let cues = [
+            Play('A'),
+            Reverse('A'),
+            Play('B'),
+            Reverse('B'),
+            Play('D'),
+            Reverse('D'),
+            Rest,
+        ];
+        let bank = kit();
+        for mut n in 0..tokens.len().pow(4) {
+            let choices: [usize; 4] = std::array::from_fn(|_| {
+                let index = n % tokens.len();
+                n /= tokens.len();
+                index
+            });
+            let text = choices.map(|i| tokens[i]).join(" ");
+            let typed = bank.steps(choices.map(|i| cues[i])).unwrap();
+            assert_eq!(bank.pattern(&text).unwrap(), typed, "{text}");
+        }
+    }
+
+    #[test]
     fn named_steps_follow_slots_across_loops() {
         use Cue::{Play, Rest, Reverse};
         for block in [127, 128, 512, 96_000, 192_000] {
@@ -402,8 +485,9 @@ mod tests {
             let typed = kit
                 .steps([Play('A'), Reverse('B'), Rest, Play('D')])
                 .unwrap();
-            assert_eq!(pattern.0, typed.0);
-            let log = trace(kit, pattern.every(ms(500)), 192_000, block, 0, |_| 0).unwrap();
+            assert_eq!(pattern, typed);
+            let (kit, rhythm) = kit.prepare(pattern, ms(500)).unwrap();
+            let log = trace(kit, rhythm, 192_000, block, 0, |_| 0).unwrap();
             assert_eq!(
                 log.iter()
                     .map(|p| (p.frame, p.name, p.reversed))
@@ -424,7 +508,8 @@ mod tests {
     fn direction_belongs_to_the_hit_even_after_reordering() {
         let kit = kit();
         let pattern = kit.pattern("B ~B . D").unwrap();
-        let rhythm = pattern.every(ms(5)).map_hits(|mut hit| {
+        let (kit, rhythm) = kit.prepare(pattern, ms(5)).unwrap();
+        let rhythm = rhythm.map_hits(|mut hit| {
             hit.velocity = 0.4;
             hit
         });
@@ -447,16 +532,91 @@ mod tests {
     }
 
     #[test]
+    fn layered_cue_shares_state_but_not_direction() {
+        let mut calls = Vec::new();
+        let alternating = tone_fn(|ctx| {
+            calls.push(ctx.frame);
+            ctx.play(if calls.len() % 2 == 1 {
+                &Sample("first")
+            } else {
+                &Sample("second")
+            });
+        });
+        let kit = Kit::new([('B', alternating.layer(Sample("extra").reverse()))]).unwrap();
+        let pattern = kit.pattern("~B . B").unwrap().repeat(1).unwrap();
+        let (kit, rhythm) = kit.prepare(pattern, ms(5)).unwrap();
+        let log = trace(kit, rhythm, 960, 127, 0, |_| 0).unwrap();
+        assert_eq!(calls, [0, 480]);
+        assert_eq!(
+            log.iter().map(|p| (p.name, p.reversed)).collect::<Vec<_>>(),
+            [
+                ("first", true),
+                ("extra", false),
+                ("second", false),
+                ("extra", true)
+            ]
+        );
+    }
+
+    #[test]
     fn validate_cues_before_playback() {
         assert!(Kit::new([('A', Sample("1")), ('A', Sample("2"))]).is_err());
         let kit = kit();
         for bad in ["", "   ", "A ~", "A ~.", "~~B", "A B\tD", "C", "A ~C"] {
             assert!(kit.pattern(bad).is_err(), "{bad:?}");
         }
+        assert_eq!(kit.pattern("Z ~.").unwrap_err(), "step 0: unknown key Z");
+        assert_eq!(
+            kit.pattern(" A   ~. Z").unwrap_err(),
+            "step 1: invalid token \"~.\""
+        );
         let silent = kit.pattern(" .  . ").unwrap();
-        assert!(trace(kit, silent.every(ms(1)), 960, 128, 0, |_| 0)
-            .unwrap()
-            .is_empty());
+        let (kit, rhythm) = kit.prepare(silent, ms(1)).unwrap();
+        assert!(trace(kit, rhythm, 960, 128, 0, |_| 0).unwrap().is_empty());
+    }
+
+    #[test]
+    fn validate_the_destination_kit_before_any_triggers() {
+        let pattern = kit().pattern("A . ~B").unwrap();
+        let mut calls = 0;
+        let other = Kit::new([('A', tone_fn(|_| calls += 1))]).unwrap();
+        assert_eq!(
+            other.prepare(pattern, ms(500)).err().as_deref(),
+            Some("step 2: unknown key B")
+        );
+        assert_eq!(calls, 0);
+
+        let pattern = kit().pattern("A . ~B").unwrap();
+        let other = Kit::new([('B', Sample("new B")), ('A', Sample("new A"))]).unwrap();
+        let (other, steps) = other.prepare(pattern, ms(1)).unwrap();
+        let log = trace(other, steps, 144, 32, 0, |_| 0).unwrap();
+        assert_eq!(
+            (log[0].name, log[1].name, log[1].reversed),
+            ("new A", "new B", true)
+        );
+    }
+
+    #[test]
+    fn finite_pattern_never_borrows_the_next_cycle() {
+        for block in [1, 127, 256, 192_000] {
+            let pattern = kit().pattern("A ~B . D").unwrap().repeat(2).unwrap();
+            let (bank, rhythm) = kit().prepare(pattern, ms(500)).unwrap();
+            let log = trace(bank, rhythm, 192_000, block, 240, |_| -240).unwrap();
+            assert_eq!(
+                log.iter().map(|p| p.frame).collect::<Vec<_>>(),
+                [0, 23_760, 71_760, 95_760, 119_760, 167_760]
+            );
+        }
+        assert!(kit().pattern("A").unwrap().repeat(0).is_err());
+        assert!(kit().pattern("A .").unwrap().repeat(u64::MAX).is_err());
+        assert!(kit().prepare(kit().pattern("A").unwrap(), ms(0)).is_err());
+    }
+
+    #[test]
+    fn finishing_does_not_compute_another_horizon() {
+        let empty = generate(|_| None);
+        let log = trace(Sample("a"), empty, u64::MAX, u64::MAX / 2, 2, |_| 0).unwrap();
+        assert!(log.is_empty());
     }
 
     #[test]
