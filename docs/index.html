@@ -133,6 +133,16 @@ pre.long{max-height:68vh}
 #trackClock .lane-info{text-wrap:balance}
 #trackClock .axis{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted)}
 #trackClock figcaption{border-top:1px solid var(--border);padding-top:10px}
+#loopFigure .row{margin:14px 0 20px;align-items:end}
+#loopFigure label{display:grid;gap:4px;font-size:13px}
+#loopFigure select{padding:6px 10px}
+.loop-lane{display:flex;height:42px;margin:5px 0 12px;background:repeating-linear-gradient(135deg,#f7f7f3 0 5px,#eeefea 5px 7px);border-radius:5px;overflow:hidden}
+.loop-lane span{display:grid;place-items:center;box-shadow:inset 0 0 0 1px white;font:bold 15px var(--mono)}
+#loopSong span{flex:1;background:#ecf0ee;color:#435a51}
+.loop-a{background:#d8f1e6;color:#055547}
+.loop-b{background:#ffe4cf;color:#8e3611}
+.loop-lane .loop-start{box-shadow:inset 3px 0 var(--ink),inset 0 0 0 1px white}
+#loopFigure figcaption{border-top:1px solid var(--border);padding-top:12px}
 #wave{width:100%;height:auto;display:block;margin:22px 0 14px;background:#f2f5ef;border-radius:5px}
 .slider input{min-width:0;flex:1}
 .slider output{min-width:6ch;text-align:right}
@@ -266,6 +276,7 @@ pre,pre.long,#source{white-space:pre-wrap;overflow:visible;max-height:none;font-
   <a href="#core" class="sub"><span>→</span>コアと拡張の境界</a>
   <a href="#mix" class="sub"><span>→</span>音量とステム</a>
   <a href="#tones" class="sub"><span>→</span>音とタイミング</a>
+  <a href="#track-loops" class="sub"><span>→</span>2 段階のループ</a>
   <a href="#automation" class="sub"><span>→</span>オートメーション</a>
   <a href="#traits" class="sub"><span>→</span>加工とクロージャ</a>
   <a href="#params" class="sub"><span>→</span>外部パラメーター</a>
@@ -541,6 +552,7 @@ engine.render_to(&amp;mut io)?;</code></pre></div>
   <p>入力は出力レートに合わせた PCM を借ります。入力トラックでは受け取った PCM にトラック音量などを適用し、通常の Tone はそのまま生成します。<a href="#external-input">外部入力をサイドチェーンのキーとして使う</a>こともできます。未接続の入力は無音、指定済みの長さや配置の不一致はエラーとします。リアルタイム中の自動リサンプリングや、同じブロック内で出力を自分の入力に戻す配線は対象外です。</p>
   <p>長さはループの開始を含み終端を含まない 1 周分です。4/4・120 BPM・48 kHz の 4 小節なら 8 秒、各トラック 384,000 フレームです。途中でテンポが変わる場合は曲のテンポ設定から出力長を先に求めます。曲頭以外の範囲は <code>song.render_loop_to(range, targets)?</code> で指定する案です。曲頭から同じ状態を再現して範囲の手前を読み飛ばす場合、手前の入力も必要です。ライブ入力だけで事後の再現はできないため、再利用するときは入力も録音します。</p>
   <p><a href="#track-tempo">トラックごとに BPM や拍子が異なる場合</a>も、<code>render_bars</code> と <code>render_bars_to</code> は曲の小節数で範囲を決めます。すべてのステムを同じフレーム数で返し、途中の小節を自動で伸縮したり、全トラックの小節頭が揃うまで書き出しを延ばしたりしません。</p>
+  <p><a href="#track-loops">有限ループ</a>が先に終わったトラックは余韻の後を無音で埋めます。無限ループのトラックも、指定した出力区間で書き出しを終了します。</p>
   <p>一括出力の既定ではループ末尾の余韻を切ります。連続演奏では音源の状態を保ったまま次の周に進みます。前の周から音が残る演奏を切り出す場合は、必要な周数を再生してから対象の 1 周を記録します。</p>
   <h4 id="plugin-output">シーケンサーを VST 音源にする</h4>
   <p>DAW がホストになり、シーケンサーを組み込んだプラグインが音を返します。プラグイン側でレート、再生位置、テンポ、今回のフレーム数を受け取り、あらかじめ用意した出力バスにトラックを割り当てます。</p>
@@ -782,7 +794,7 @@ let pcm = song.render_bars(4)?;</code></pre></div>
   <p>この <code>NextBar</code> はハット自身の次の小節頭です。そこから曲と同じ速さで進み、曲の拍位置へ飛びません。再生中に <code>Tempo::Bpm(100.0)</code> でハットだけ別の速さに切り替える場合も、境界の発音は 1 回です。</p>
   <ul>
     <li><strong>発音時刻。</strong> <code>beats(1)</code> はそのトラックの四分音符 1 拍です。秒指定、外部 PCM、発音済みの波形の読み取り速度には BPM を掛けません。<code>Sequence</code> は間隔を返すだけで、エンジンがトラックごとに拍を積算し、共通の出力フレームに変換します。</li>
-    <li><strong>ループ。</strong> 各譜面は自分の小節で繰り返します。曲の小節や連続再生中のループ境界をまたいでも、途中のトラックはその位置から続けます。曲頭からの再スタートで全トラックを先頭に戻します。</li>
+    <li><strong>ループ。</strong> この例は各譜面を自分の小節で繰り返します。<a href="#track-loops">シーケンスとトラックのループ</a>は、それぞれ繰り返す長さと回数を指定できます。曲の小節や連続再生中の曲ループをまたいでも、途中のトラックはその位置から続けます。曲頭からの再スタートで全トラックを先頭に戻します。</li>
     <li><strong>出力。</strong> <code>render_bars(4)</code> は曲の 4 小節です。初期値なら全トラックが 48 kHz で 384,000 フレームになります。ちょうど 8 秒の発音は次の区間に属します。<a href="#stem-io">ステム入出力</a>にも同じ規則を使います。</li>
   </ul>
   <h3>ブロックの途中で発音する場合</h3>
@@ -863,6 +875,8 @@ assert_eq!(read_mono(&amp;[0.0, 1.0], 0.25), Some(0.25));</code></pre></div>
     <a href="#input">7.1　PCM と WAV の入力</a>
     <a href="#tones">7.2　発音ごとの音選び</a>
     <a href="#sequences">7.3　タイミングと入れ子</a>
+    <a href="#track-loops">トラックとシーケンスのループ</a>
+    <a href="#track-tempo">トラック別の BPM と分割</a>
     <a href="#automation">7.4　音の変化と BPM</a>
     <a href="#traits">7.5　加工・生成とクロージャ</a>
     <a href="#runtime">7.6　アプリへの組み込み</a>
@@ -1064,7 +1078,7 @@ button.fire()?;   // アプリ側で条件を満たしたときに呼ぶ</code><
   <div class="tbl"><table>
     <thead><tr><th>時計</th><th>曲を 120 BPM で開始</th><th>曲のテンポを半分にしたら</th></tr></thead>
     <tbody>
-      <tr><td>曲に追従</td><td>4/4 の 1 小節が 2 秒。毎小節繰り返す。</td><td>以後の発音間隔が伸びる。変更後の 1 小節は 4 秒。</td></tr>
+      <tr><td>曲に追従</td><td>4/4 の 1 小節が 2 秒。単独の Grid は既定で毎小節繰り返す。</td><td>以後の発音間隔が伸びる。変更後の 1 小節は 4 秒。</td></tr>
       <tr><td>トラック固有</td><td>90 BPM・4/4 なら 1 小節が約 2.667 秒。</td><td>90 BPM のまま。拍位置も維持する。</td></tr>
       <tr><td>経過秒</td><td>曲頭から 0、350、900 ms に 1 回ずつ発音。</td><td>秒指定の時刻は維持。繰り返しは明示した場合だけ。</td></tr>
       <tr><td>外部入力</td><td>ボタンやゲームの状態変化から合図を送る。</td><td>指定なしなら次に処理できるフレームで発音。拍への吸着は別途指定。</td></tr>
@@ -1092,6 +1106,64 @@ let child = Grid::at(3, [0, 1, 2])?;
 song.track(hat, parent.subdivide(child)?)?;</code></pre></div>
   <p>子の 1 周を親の 1 ステップに収めます。120 BPM なら親の幅は 500 ms。子の発音は約 0、167、333 ms と 1,000、1,167、1,333 ms です。次に親が鳴るまでの空白は引き伸ばしません。ここでは親も子も長さの分かる Grid に限ります。ライブ入力は入れ子の対象外です。</p>
   <p>間隔を少しずつ縮めたいときは <code>Interval::ramp(ms(500), ms(100), beats(8))?</code> のような Sequence が候補です。変わるのはこのトラックの密度だけで、ほかのトラックの BPM は保たれます。</p>
+
+  <h4 id="track-loops">シーケンスの一部とトラック全体を別々に繰り返す</h4>
+  <p>ハイハットで、普段のリズム A を 2 回、変化を付けた B を 1 回鳴らします。この <strong>A → A → B</strong> をトラック全体で 2 周させると、ハイハットは 6 小節で終わります。キックはそのまま続けられます。</p>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 下の図と連動</span><button data-copy="loopCode">コピー</button></div>
+<pre><code id="loopCode">let mut song = Sequencer::new(48_000, 120.0)?;
+song.track(kick, "x... x... x... x...")?;
+
+let a = Grid::parse(4, "x.x.")?;
+let b = Grid::parse(4, "x.xx")?;
+let phrase = a.repeat(2)?.then(b);
+let hats = song.track(hat, phrase)?;
+song.set_track_loop(hats, Loop::Times(2))?;
+
+let pcm = song.render_bars(8)?;</code></pre></div>
+  <figure class="sheet" id="loopFigure">
+    <div class="fig">LOOPS &nbsp; / &nbsp; 曲の先頭から 8 小節</div>
+    <div class="row">
+      <label>A の演奏回数<select id="phraseCount"><option value="1">1 回</option><option value="2" selected>2 回</option><option value="3">3 回</option><option value="4">4 回</option></select></label>
+      <label>ハットの周回数<select id="trackCount"><option value="1">1 周</option><option value="2" selected>2 周</option><option value="3">3 周</option><option value="forever">無限</option></select></label>
+      <label>ハットの BPM<select id="loopTempo"><option value="120" selected>曲に追従</option><option>90</option><option>100</option></select></label>
+      <button type="button" id="resetLoops">初期値に戻す</button>
+    </div>
+    <b>キック</b>　<span class="note">120 BPM・曲の小節番号</span>
+    <div class="loop-lane" id="loopSong" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+    <b>ハット</b>　<span class="note">太線でトラックの次の周を開始</span>
+    <div class="loop-lane" id="loopHats" aria-hidden="true"></div>
+    <p class="note">A と B はそれぞれハットの 1 小節です。斜線の区間ではハットの新しい発音がありません。</p>
+    <figcaption id="loopResult" aria-live="polite"></figcaption>
+  </figure>
+  <p>初期値のままハットだけ 90 BPM に変えてみてください。1 周が 6 秒から 8 秒に伸び、2 周でちょうど曲の 8 小節を使い切ります。<a href="#track-tempo">拍子と分割数</a>もトラックごとに変えられます。</p>
+  <div class="tbl"><table>
+    <thead><tr><th>どこを繰り返すか</th><th>書き方</th><th>何が先頭に戻るか</th></tr></thead>
+    <tbody>
+      <tr><td>シーケンス</td><td><code>a.repeat(2)?.then(b)</code></td><td>A の譜面だけが戻り、2 回目の後に B へ進みます。トラックの音量カーブは進み続けます。</td></tr>
+      <tr><td>トラック</td><td><code>song.set_track_loop(hats, Loop::Times(2))?</code></td><td>組み立てた譜面全体と、このトラックに書いたオートメーションが戻ります。A の回数も周ごとに数え直します。</td></tr>
+      <tr><td>曲の書き出し</td><td><code>song.render_bars(8)?</code></td><td>曲の 8 小節で出力を終了します。各トラックの周回数には影響しません。</td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>回数には最初の演奏を含みます。</strong> 1 は 1 回だけ、0 はエラーです。シーケンスをずっと続けるなら <code>intro.then(a.loop_forever())</code>、トラック全体を続けるなら <code>song.set_track_loop(hats, Loop::Forever)?</code> と書きます。</p>
+  <p>文字列または単独の Grid を直接登録した場合は、これまでどおり 1 小節の譜面だけを繰り返します。<code>repeat</code> や <code>then</code> で組み立てた列は指定した終端で止まります。トラックのループを明示すると、単独の Grid も 1 小節を 1 周として指定回数だけ演奏します。無限ループが二重に掛かることはありません。</p>
+
+  <h4 id="sequence-loop">1 拍だけを切り出して繰り返す</h4>
+  <div class="snippet"><div class="codehead"><span>Rust 案 · 2 拍目を 4 回鳴らして次の小節へ</span><button data-copy="loopSliceCode">コピー</button></div>
+<pre><code id="loopSliceCode">let source = Grid::parse(16, "x... x.xx .... ..x.")?;
+let beat = source.slice_steps(4..8)?;
+let fill = Grid::parse(4, "xx.x")?;
+song.track(hat, beat.repeat(4)?.then(fill))?;</code></pre></div>
+  <p>位置は 0 始まりです。<code>4..8</code> から取り出すのは位置 4、5、6、7 の <code>x.xx</code> です。元の 1 マスの長さを保つので、4/4・120 BPM なら 1 回が 0.5 秒、4 回で 2 秒です。<code>fill</code> は 2 秒の位置から始まります。<a href="#loops">録音の中の波形を反復する処理</a>は独立しています。</p>
+  <details>
+    <summary>ループ境界での発音、状態、独自の Sequence の扱い</summary>
+    <ul>
+      <li><strong>位置。</strong> 区間は開始を含み終端を含みません。休符も長さに数えます。終端と次の先頭が同じフレームなら、次の先頭にある指示を 1 回だけ処理します。端数は周回をまたいで保持します。</li>
+      <li><strong>余韻と状態。</strong> すでに鳴っているボイスは自然に終了するまで残ります。Tone の交互再生や乱数の状態、外部操作の値、マスター、ほかのトラックの位置は巻き戻しません。トラックのカーブに段差がある場合は端の値を揃えるか、平滑化を使います。</li>
+      <li><strong>時計。</strong> 拍指定はそのトラックの BPM に従い、秒指定は秒数を保ちます。トラックの周回で曲の時計と通知のフレーム番号は戻りません。有限の最終周を過ぎると新しい発音は終了し、残る余韻だけを出力します。</li>
+      <li><strong>再生できる範囲。</strong> 長さが決まり、先頭から再生し直せる譜面に反復を提供します。独自の <code>Sequence</code> に <code>Clone</code> やリセット用の必須メソッドは追加しません。状態を持つ生成器は、必要な区間のステップ列を事前に確定してから繰り返せます。</li>
+      <li><strong>入力の検査。</strong> 空区間、範囲外、長さ 0、無限列の後への連結、無限列を包むトラックループは登録・準備時までに拒否します。ライブ入力は自動で録音しません。外部音声を反復したい場合は録音済みの PCM を音源として渡します。</li>
+    </ul>
+  </details>
 
   <h3 id="automation">7.4　音の変化を短く書く</h3>
   <p>一音の変化は発音のたびに 0 から始まります。トラックの変化は音が鳴っていない間も進みます。拍で指定したカーブは対象トラックの BPM、マスターのカーブは曲の BPM に従います。秒で指定した変化はどちらのテンポにも依存しません。</p>
@@ -1366,7 +1438,7 @@ song.track(sample.speed(EaseIn)?, "x... .... x... ....")?;</code></pre></div>
     <li><strong>先読み。</strong> 時刻を動かす加工が前倒しの上限を内部に伝えます。連続する加工の上限は加算し、並列の枝では最大値を使います。先読み済みの候補を再抽選せず、遅れた音は次の区間へ保持します。曲頭より前の時刻は 0 に揃えます。</li>
     <li><strong>順序。</strong> Tone を呼ぶ前に確定時刻で整列します。同時刻は状態変更、トラック登録順、同一トラックの生成順で処理します。毎回の発音に依存するカウンターは、見送った候補や先読みだけでは進めません。</li>
     <li><strong>テンポ変更。</strong> 拍の位置と秒の位置を区別して保持します。テンポ変更の影響を受けるトラックだけ、まだ確定していない拍の時刻を再計算します。出力済みの位置には戻りません。外部入力は未来を読めないため、負のゆらぎを許可せず、必要なら遅延を明示します。</li>
-    <li><strong>反復と巻き戻し。</strong> 一時停止や小節ループでは状態を保ちます。曲頭からやり直す場合は、音源を共有しつつ生成器とカウンターを初期化し直します。任意の位置へのシークでクロージャの内部状態まで復元する機能は初期案の対象外です。</li>
+    <li><strong>反復と巻き戻し。</strong> 一時停止や曲のループでは各トラックの進行状態を保ちます。<a href="#track-loops">各トラックやシーケンスの周回</a>では対象の譜面の位置を戻します。曲頭からやり直す場合は、音源を共有しつつ生成器とカウンターを初期化し直します。任意の位置へのシークでクロージャの内部状態まで復元する機能は初期案の対象外です。</li>
   </ul>
   <p><strong>列全体を反転する場合は終端が必要です。</strong> 1 小節の Grid ならその 1 周を対象にします。無限に続く生成器には、まず <code>take_bars(2)</code> などで範囲を指定し、抽選を含む発音位置を確定します。終了を予測できない列やライブ入力に直接 <code>reverse()</code> や <code>then()</code> は提供しません。有限の範囲が分かる型にだけ提供する案です。</p>
 
@@ -1800,6 +1872,8 @@ mod tests {
       <tr><td>連続出力</td><td>同じ譜面を一括、128、256、不規則なフレーム数で出力し、開始位置の欠落や重複がないこと。</td></tr>
       <tr><td>先読み</td><td>48 kHz で 6,000 番の音を 5 ms 早めたとき、128・256・512・1,024 フレームのどの出力単位でも 5,760 番に 1 回だけ発音すること。</td></tr>
       <tr><td>トラック別の拍</td><td>48 kHz、4/4 で 120 BPM・16 分割と 90 BPM・12 分割を同時に開始。拍頭はそれぞれ 24,000 と 32,000 フレーム間隔で、小節頭は 384,000 で再び揃うこと。分割数だけを変えても小節長を保つこと。</td></tr>
+      <tr><td>ループの入れ子</td><td>120 BPM・4/4・48 kHz で A、A、B を 2 周させ、288,000 フレームで 2 周目の A が 1 回だけ始まり、576,000 で 3 周目が始まらないこと。別トラックはそのまま続き、出力ブロックの長さに依存しないこと。</td></tr>
+      <tr><td>範囲と終了</td><td>16 分割の 4..8 を 4 回鳴らし、次の列が 1 小節後に始まること。余韻、休符だけの区間、途中のテンポ変更、無限反復の一括出力と、空区間のエラーも確認する。</td></tr>
       <tr><td>テンポの独立性</td><td>曲を 120 から 60 BPM に変えても、90 BPM 固定のトラックでは拍と拍指定のカーブが元の速さで進むこと。追従に戻す境界で重複・欠落がなく、ブロック長を変えてもステムが揃うこと。</td></tr>
       <tr><td>変化の境界</td><td>テンポ変更や方向転換を発音時刻の直前・同時・直後に入れ、現在の音と次の音の扱いを比較する。</td></tr>
       <tr><td>分割と反転</td><td>空区間、範囲外、1 フレームだけの区間を試す。ステレオの左右が入れ替わらず、隣の区間を読まないこと。</td></tr>
@@ -2357,6 +2431,56 @@ $("resetClocks").onclick = () => {
     drawTrackClock();
 };
 drawTrackClock();
+// 曲の 8 小節（16 秒）に入る分だけ、内側の譜面と外側の周回を表示する。
+function drawLoops() {
+    const repeats = Number($("phraseCount").value);
+    const cycles = $("trackCount").value === "forever" ? Infinity : Number($("trackCount").value);
+    const bpm = Number($("loopTempo").value);
+    const barsPerCycle = repeats + 1;
+    const totalBars = barsPerCycle * cycles;
+    const visibleBars = 8 * bpm / 120;
+    const cells = document.createDocumentFragment();
+    const order = [];
+    for (let bar = 0; bar < Math.min(totalBars, visibleBars); bar++) {
+        const start = bar % barsPerCycle === 0;
+        const name = bar % barsPerCycle === repeats ? "B" : "A";
+        const cell = document.createElement("span");
+        cell.textContent = name;
+        cell.className = "loop-" + name.toLowerCase();
+        if (start) cell.classList.add("loop-start");
+        cell.style.flex = "0 0 " + (100 / visibleBars) + "%";
+        cells.append(cell);
+        if (start) order.push([]);
+        order.at(-1).push(name);
+    }
+    $("loopHats").replaceChildren(cells);
+    const seconds = bars => Number((bars * 240 / bpm).toFixed(3));
+    const end = totalBars < visibleBars ? `${seconds(totalBars)} 秒でハットの譜面が終わり、キックは 16 秒まで続きます。`
+        : totalBars === visibleBars ? "16 秒でハットの譜面も終わります。"
+        : `16 秒で書き出しを区切ります。${Number.isInteger(visibleBars) ? "" : "最後の小節は途中までです。"}`;
+    $("loopResult").textContent = `${order.map(group => group.join(" ")).join(" ｜ ")}　ハットは 1 周 ${barsPerCycle} 小節（${seconds(barsPerCycle)} 秒）。${end}`;
+
+    const mode = cycles === Infinity ? "Loop::Forever" : `Loop::Times(${cycles})`;
+    const code = [
+        "let mut song = Sequencer::new(48_000, 120.0)?;",
+        'song.track(kick, "x... x... x... x...")?;', "",
+        'let a = Grid::parse(4, "x.x.")?;',
+        'let b = Grid::parse(4, "x.xx")?;',
+        `let phrase = a.repeat(${repeats})?.then(b);`,
+        "let hats = song.track(hat, phrase)?;"
+    ];
+    if (bpm !== 120) code.push(`song.set_track_tempo(hats, Tempo::Bpm(${bpm}.0))?;`);
+    code.push(`song.set_track_loop(hats, ${mode})?;`, "", "let pcm = song.render_bars(8)?;");
+    $("loopCode").textContent = code.join("\n");
+    highlight($("loopCode"));
+}
+const loopControls = document.querySelectorAll("#loopFigure select");
+loopControls.forEach(el => el.onchange = drawLoops);
+$("resetLoops").onclick = () => {
+    loopControls.forEach(el => el.value = el.querySelector("[selected]").value);
+    drawLoops();
+};
+drawLoops();
 const tempoButtons = document.querySelectorAll("#tempoFigure [data-tempo]");
 tempoButtons.forEach(button => button.onclick = () => {
     const bpm = Number(button.dataset.tempo);
