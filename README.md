@@ -48,7 +48,7 @@ python3 verification/verify.py
 
 - 時刻補正は `u64` の元時刻と `i64` の補正量を記号変数にし、`i128` で書いた仕様と照合します。繰り返しや先読みの境界も型の上限まで含みます。
 - 予約の安定整列は 2 音、チャンネル変換の書き込みは 2 フレームに限定しています。実行可能な例の各検証関数に前提があり、任意長の演奏全体や公開 API 案は保証範囲に含みません。
-- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 20 件の成功と 8 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
+- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、全 22 件の成功と 10 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
 
 ## 教材とブラウザの動作確認
 
@@ -141,10 +141,28 @@ let hats = song.track(hat, phrase)?;
 song.set_track_loop(hats, Loop::Times(2))?;
 ```
 
-- 回数は初回を含む。シーケンスを無限に繰り返す場合は `a.loop_forever()`、トラック全体なら `Loop::Forever` を指定する。
+[先頭に戻る方式と折り返す方式](https://suzukidaishi.github.io/sequencer/#loop-mode)を、内側と外側でそれぞれ選べる。上の API 案では `repeat` と `set_track_loop` が先頭に戻る既定の指定。折り返すには `a.looped(Loop::Times(2), LoopMode::PingPong)?`、トラックでは `song.set_track_loop_with(hats, Loop::Times(2), LoopMode::PingPong)?` を使う。
+
+次は [Rust 教材](api_contract.rs)で実行できる例。シーケンスは折り返しで 2 周し、トラックはその 12 マスを先頭から繰り返す。
+
+```rust
+let kit = Kit::new([('A', Sample("A")), ('B', Sample("B")), ('D', Sample("D"))])?;
+let pattern = kit.pattern("A ~B . D")?.looped(Loop::Times(2), LoopMode::PingPong)?;
+let (kit, rhythm) = kit.prepare_track(pattern, ms(500), Loop::Forever, LoopMode::Forward)?;
+let notes = trace(kit, rhythm, 288_000, 128, 0, |_| 0)?;
+assert_eq!(notes.len(), 8); // 6 秒間に休みを除いて 4 音ずつ 2 周
+```
+
+| 方式 | 1 周分 | 1 マス 500 ms のとき |
+| --- | --- | --- |
+| `Forward` | `A ~B . D` | 2 秒 |
+| `PingPong` | `A ~B . D . ~B` | 3 秒 |
+
+- 折り返すときは端のマスを連続で発音しない。N ≥ 2 なら 1 周は `2 × (N − 1)` マス。1 マスだけなら 1 マスで 1 周。先頭の A は次の周に所属するため、最終周には追加しない。波形の向きも休符の長さも保つ。
+- 回数は初回を含む。無限に繰り返す場合は `Loop::Forever` と方式を指定する。明示的な無限ループの外側にさらにループを重ねる指定や、空の譜面、0 周、周期や総マス数があふれる指定はエラーにする。
 - 単独の文字列や Grid は既定で 1 小節ずつ繰り返す。強弱やゆらぎの加工後も元の反復設定を保つ。明示的なトラックの周回数があればそちらを使う。`repeat` や `then` で組んだ有限の列は指定した終端で止まる。
 - 時刻の一覧を繰り返すには最後の休みを含む周期を指定する。状態を持つ生成器を繰り返すには、範囲とステップ数の上限を決め、休符を含めて事前に記録する。
-- シーケンスの反復では譜面だけを戻す。トラックの反復では、そのトラックのオートメーションも最初からたどる。どちらも発音中の余韻や別トラックの進行は維持する。
+- シーケンスの反復では譜面だけをたどる。トラックの反復では、そのトラックのオートメーションも同じ方向にたどる設計。どちらも発音中の余韻や別トラックの進行は維持する。
 - 各ループはトラック自身の BPM と拍子で進む。曲の書き出し範囲は独立しており、無限ループも指定した範囲だけを出力する。
 
 ## 再生中に変えたいこと

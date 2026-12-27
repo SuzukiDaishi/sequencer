@@ -185,44 +185,97 @@ impl Cue {
     }
 }
 
-// 終了と休符を分ける。休符にもマス番号がある。
-fn slot_index(index: u64, cycle: u64, limit: Option<u64>) -> Option<usize> {
-    if cycle == 0 || limit.is_some_and(|end| index >= end) {
-        return None;
+// 1 周は Forward なら ABCD、PingPong なら ABCDCB。端のマスは共有する。
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LoopMode {
+    Forward,
+    PingPong,
+}
+
+#[derive(Clone, Copy)]
+enum Loop {
+    Times(u64),
+    Forever,
+}
+
+#[derive(Debug, PartialEq)]
+struct LoopPlan {
+    mode: LoopMode,
+    period: u64,
+    limit: Option<u64>,
+}
+
+impl LoopPlan {
+    fn new(len: u64, count: Loop, mode: LoopMode) -> Result<Self, &'static str> {
+        if len == 0 {
+            return Err("empty pattern");
+        }
+        let period = match mode {
+            LoopMode::PingPong if len > 1 => (len - 1).checked_mul(2).ok_or("period overflow")?,
+            _ => len,
+        };
+        let limit = match count {
+            Loop::Times(0) => return Err("zero repeats"),
+            Loop::Times(n) => Some(period.checked_mul(n).ok_or("too many steps")?),
+            Loop::Forever => None,
+        };
+        Ok(Self {
+            mode,
+            period,
+            limit,
+        })
     }
-    Some((index % cycle) as usize)
+
+    // 1 周内の位置から読み元を求める。方向は波形の reversed には伝えない。
+    fn source(&self, phase: u64) -> u64 {
+        match self.mode {
+            LoopMode::Forward => phase,
+            LoopMode::PingPong => phase.min(self.period - phase),
+        }
+    }
+
+    fn position(&self, index: u64) -> Option<u64> {
+        if self.limit.is_some_and(|end| index >= end) {
+            return None;
+        }
+        Some(self.source(index % self.period))
+    }
 }
 
 #[derive(Debug, PartialEq)]
 struct Pattern {
     slots: Vec<Option<Hit>>,
-    // None は通常の周回。有限の場合は休みも含む総ステップ数。
-    limit: Option<u64>,
+    // 内側から外側へ積む。反復回数分の譜面や音声は複製しない。
+    loops: Vec<LoopPlan>,
 }
 
 impl Pattern {
-    fn step_at(&self, index: u64, advance: Millis) -> Option<Step> {
-        let i = slot_index(index, self.slots.len() as u64, self.limit)?;
+    fn step_at(&self, mut index: u64, advance: Millis) -> Option<Step> {
+        if self.loops.is_empty() {
+            // 単独の譜面は従来どおり先頭から無限に繰り返す。
+            index = index.checked_rem(self.slots.len() as u64)?;
+        }
+        for plan in self.loops.iter().rev() {
+            index = plan.position(index)?;
+        }
         Some(Step {
-            hit: self.slots[i],
+            hit: self.slots[index as usize],
             advance,
         })
     }
 
-    fn repeat(mut self, times: u64) -> Result<Self, &'static str> {
-        self.limit = Some(repeat_limit(self.slots.len(), self.limit, times)?);
+    fn repeat(self, times: u64) -> Result<Self, &'static str> {
+        self.looped(Loop::Times(times), LoopMode::Forward)
+    }
+
+    fn looped(mut self, count: Loop, mode: LoopMode) -> Result<Self, &'static str> {
+        let len = match self.loops.last() {
+            None => self.slots.len() as u64,
+            Some(inner) => inner.limit.ok_or("cannot repeat an infinite pattern")?,
+        };
+        self.loops.push(LoopPlan::new(len, count, mode)?);
         Ok(self)
     }
-}
-
-fn repeat_limit(slots: usize, previous: Option<u64>, times: u64) -> Result<u64, &'static str> {
-    if times == 0 {
-        return Err("zero repeats");
-    }
-    previous
-        .unwrap_or(slots as u64)
-        .checked_mul(times)
-        .ok_or("too many steps")
 }
 
 impl<T: Tone> Kit<T> {
@@ -261,8 +314,19 @@ impl<T: Tone> Kit<T> {
         }
         Ok(Pattern {
             slots: hits,
-            limit: None,
+            loops: Vec::new(),
         })
+    }
+
+    // トラックのループは、内側で指定した反復を含む譜面全体に適用する。
+    fn prepare_track(
+        self,
+        pattern: Pattern,
+        advance: Millis,
+        count: Loop,
+        mode: LoopMode,
+    ) -> Result<(Self, impl Sequence), String> {
+        self.prepare(pattern.looped(count, mode)?, advance)
     }
 
     // 譜面を別の Kit でも使えるよう、実際の組み合わせを演奏前に検査する。
@@ -498,6 +562,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     println!("{:?}", trace(pair, once, 4800, 256, 0, |_| 0)?);
 
+    // 先頭に戻る場合と折り返す場合で、同じ 8 マスを比較する。
+    for mode in [LoopMode::Forward, LoopMode::PingPong] {
+        let kit = Kit::new([
+            ('A', Sample("A")),
+            ('B', Sample("B")),
+            ('C', Sample("C")),
+            ('D', Sample("D")),
+        ])?;
+        let pattern = kit.pattern("A B C D")?;
+        let (kit, rhythm) = kit.prepare_track(pattern, ms(500), Loop::Forever, mode)?;
+        let notes = trace(kit, rhythm, 192_000, 128, 0, |_| 0)?;
+        let order: Vec<_> = notes.iter().map(|note| note.name).collect();
+        println!("{mode:?}: {}", order.join(" → "));
+    }
+
     // 120 BPM・4/4 の 1 小節。3 拍目には新しい音を鳴らさない。
     let kit = Kit::new([('A', Sample("A")), ('B', Sample("B")), ('D', Sample("D"))])?;
     let pattern = kit.pattern("A ~B . D")?;
@@ -569,6 +648,61 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[test]
+    fn track_turns_around_the_complete_sequence_without_flipping_samples() {
+        for block in [1, 47, 128, 1024] {
+            let bank = kit();
+            let phrase = bank.pattern("A ~B .").unwrap().repeat(2).unwrap();
+            let (bank, rhythm) = bank
+                .prepare_track(phrase, ms(1), Loop::Times(2), LoopMode::PingPong)
+                .unwrap();
+            // A ~B . A ~B . | ~B A . ~B の後に A へ戻る。
+            let log = trace(bank, rhythm, 1200, block, 24, |_| -24).unwrap();
+            let expected: Vec<_> = [0, 1, 3, 4, 6, 7, 9, 10, 11, 13, 14, 16, 17, 19u64]
+                .into_iter()
+                .map(|i| {
+                    let reverse = matches!(i % 10, 1 | 4 | 6 | 9);
+                    (
+                        (i * 48).saturating_sub(24),
+                        if reverse { "B" } else { "A" },
+                        reverse,
+                    )
+                })
+                .collect();
+            assert_eq!(
+                log.iter()
+                    .map(|p| (p.frame, p.name, p.reversed))
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn short_and_open_loops_keep_their_boundaries() {
+        for (text, expected) in [("A", "AAAAAA"), ("A B", "ABABAB"), ("A B D", "ABDBAB")] {
+            let bank = kit();
+            let open = bank
+                .pattern(text)
+                .unwrap()
+                .looped(Loop::Forever, LoopMode::PingPong)
+                .unwrap();
+            let (bank, rhythm) = bank.prepare(open, ms(1)).unwrap();
+            let log = trace(bank, rhythm, 6 * 48, 71, 0, |_| 0).unwrap();
+            assert_eq!(log.iter().map(|p| p.name).collect::<String>(), expected);
+        }
+        let open = kit()
+            .pattern("A")
+            .unwrap()
+            .looped(Loop::Forever, LoopMode::Forward)
+            .unwrap();
+        assert!(kit()
+            .prepare_track(open, ms(1), Loop::Forever, LoopMode::PingPong)
+            .is_err());
+        let long = kit().pattern("A").unwrap().repeat(u64::MAX).unwrap();
+        assert!(long.looped(Loop::Times(1), LoopMode::PingPong).is_err());
     }
 
     #[test]
