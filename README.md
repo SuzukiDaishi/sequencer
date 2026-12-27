@@ -57,7 +57,7 @@ python3 verification/verify.py
 - 余韻は、重ねた音ごとの終端の適用、再生長・フェード長、4 曲線の両端と範囲外のゲインを検証します。曲線内部の減衰は試聴用コードと WAV の実行テストで照合します。
 - 配置ごとの要素数は 6・7・8・12・24 本で計算し、オーバーフローも検証します。並べ替えは 5.1 の対応表を固定した 2 フレーム、独立した LFE の対応付けは 2 本のうち 1 本を LFE1 に固定した場合が対象です。
 - 予約の安定整列は 2 音、チャンネル変換の書き込みは 2 フレームに限定しています。実行可能な例の各検証関数に前提があり、任意長の演奏全体や公開 API 案は保証範囲に含みません。
-- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、本体 10 件、DSP 1 件、教材 30 件の成功と計 28 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
+- [実行スクリプト](https://github.com/SuzukiDaishi/sequencer/blob/main/verification/verify.py) は Kani の JSON 出力を読み、本体 10 件、DSP 2 件、教材 30 件の成功と計 29 件の到達条件を確認します。反例や展開回数の不足、未解決の判定、検証の実行漏れがあれば失敗します。[保証範囲の一覧](https://suzukidaishi.github.io/sequencer/#formal)も参照してください。
 
 ## 教材とブラウザの動作確認
 

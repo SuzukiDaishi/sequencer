@@ -116,7 +116,9 @@ export function sequencer(pads, api) {
     choose(index);
   }
   function padOptions() {
-    $("addPad").replaceChildren(...pads.map((p, i) => new Option(p.name, i)));
+    const options = document.createDocumentFragment();
+    pads.forEach((p, i) => options.append(new Option(p.name, i)));
+    $("addPad").replaceChildren(options);
     $("addPad").value = pads.length - 1;
     inspector();
     player.changed(true);

@@ -325,6 +325,7 @@ input[type="number"] {
   pointer-events: none;
 }
 .actions {
+  flex-wrap: wrap;
   padding: 13px 20px;
 }
 .counter {
@@ -353,8 +354,22 @@ input[type="checkbox"] {
   width: 16px;
   height: 16px;
 }
-#count {
-  width: 64px;
+#count, #sliceBpm {
+  width: 82px;
+}
+#method {
+  max-width: 100%;
+}
+#drumResults {
+  margin-top: 12px;
+  color: #ffc781;
+  font-size: 13px;
+}
+#fadeChoice {
+  margin: 8px 0;
+}
+#editSliders label:has(:disabled) {
+  opacity: 0.45;
 }
 .cuts .hint {
   margin: 10px 0 0;
@@ -473,12 +488,19 @@ input[type="range"]::-webkit-slider-thumb {
   margin-top: 9px;
 }
 .pad b {
-  display: block;
-  text-overflow: ellipsis;
-  overflow: hidden;
+  display: flex;
+  gap: 4px;
   padding-right: 20px;
   color: var(--text);
   font-weight: 530;
+}
+.padName {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.padNumber {
+  color: var(--color);
+  font-variant-numeric: tabular-nums;
 }
 .pad .plus,
 .pad .delete {
