@@ -2,15 +2,29 @@
 
 **[GitHub Pages で設計資料を読む](https://suzukidaishi.github.io/sequencer/)** · [HTML ファイル](./index.html)
 
-最初に、ライブラリを使う開発者が書くコードを比較できます。公開 API は設計案です。第 1 章のブラウザ試聴と第 8 章の Rust 教材は、ライブラリ本体がなくても動作します。
+最初に、ライブラリを使う開発者が書くコードを比較できます。公開 API は設計案です。第 1 章のブラウザ試聴、第 7 章の発音順の検証、第 8 章の WAV 出力は、ライブラリ本体がなくても動作します。
 
 - [最初の一音と用途別のコード例](https://suzukidaishi.github.io/sequencer/#dx)
 - [波形の入力と音の選び方](https://suzukidaishi.github.io/sequencer/#input)
 - [タイミング、確率、リズムの入れ子](https://suzukidaishi.github.io/sequencer/#sequences)
 - [フェード、速度、ピッチ、BPM の変更](https://suzukidaishi.github.io/sequencer/#automation)
-- [Tone、Sequence、Automation の拡張方法](https://suzukidaishi.github.io/sequencer/#traits)
+- [Tone を包んで加工する](https://suzukidaishi.github.io/sequencer/#wrap)
+- [拍とミリ秒で次の発音を指定する](https://suzukidaishi.github.io/sequencer/#generate)
+- [クロージャで独自の演奏を組み立てる](https://suzukidaishi.github.io/sequencer/#closures)
+- [独自の型と trait の契約](https://suzukidaishi.github.io/sequencer/#contract)
 
 リポジトリのファイル表示で HTML のソースが見える場合は、`docs/index.html` を保存してブラウザで開いてください。外部ライブラリやサーバーは不要です。第 8 章から、編集したパターンを含む `render.rs` を保存できます。ライブラリ本体の API は設計段階です。
+
+## 設計のポイント
+
+`song.track(tone, sequence)?` を共通の入り口にします。音を選ぶ規則には `tone_fn`、間隔や休符を決める規則には `generate`、発音候補の強さを変える処理には `map_hits` を使います。エンジンが時刻を計算し、実際の発音順で Tone を呼び出します。
+
+[発音順を確認する教材](./api_contract.rs) は音声を生成せず、発音時刻と加工結果を記録します。リポジトリのルートから次のコマンドでテストできます。
+
+```sh
+rustc --edition=2021 --test docs/api_contract.rs -o checks
+./checks
+```
 
 Rust から音声波形を並べ、再生しながら鳴り方を変えられるライブラリを作る。開発者が、自分のアプリケーションにシーケンサーを組み込むための道具として使えることを目指す。
 
